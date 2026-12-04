@@ -13,6 +13,19 @@
       </el-input>
       <el-button @click="reload">查询</el-button>
       <div class="spacer"></div>
+      <el-button text @click="downloadTpl">
+        <el-icon><Download /></el-icon>下载模板
+      </el-button>
+      <el-upload
+        :show-file-list="false"
+        :before-upload="doImport"
+        accept=".xlsx"
+        class="inline-upload"
+      >
+        <el-button :loading="importing">
+          <el-icon><Upload /></el-icon>批量导入
+        </el-button>
+      </el-upload>
       <el-button type="primary" @click="openCreate">
         <el-icon><Plus /></el-icon>新增{{ title }}
       </el-button>
@@ -104,7 +117,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -213,6 +226,57 @@ async function remove(row) {
 
 onMounted(load)
 defineExpose({ reload })
+
+// ---------- Excel 导入 ----------
+
+const importing = ref(false)
+
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c])
+}
+
+async function downloadTpl() {
+  const blob = await props.api.downloadTemplate()
+  const url = URL.createObjectURL(new Blob([blob]))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${props.title}导入模板.xlsx`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function doImport(file) {
+  importing.value = true
+  try {
+    const res = await props.api.importExcel(file)
+    if (res.committed) {
+      ElMessage.success(`导入成功 ${res.success} 条`)
+      reload()
+    } else {
+      const list = res.errors
+        .map((e) => `<li>第 ${e.rowNo} 行：${escapeHtml(e.message)}</li>`)
+        .join('')
+      ElMessageBox.alert(
+        `<div class="import-error">
+           <p>共 ${res.failed} 行有问题，<b>本次未写入任何数据</b>。修正后重新上传即可。</p>
+           <ul>${list}</ul>
+         </div>`,
+        '导入被拒绝',
+        {
+          dangerouslyUseHTMLString: true,
+          confirmButtonText: '知道了',
+          customStyle: { maxWidth: '560px' }
+        }
+      )
+    }
+  } finally {
+    importing.value = false
+  }
+  // 返回 false 阻止 el-upload 触发内置上传
+  return false
+}
 </script>
 
 <style scoped>
@@ -220,5 +284,20 @@ defineExpose({ reload })
   margin-top: 14px;
   justify-content: flex-end;
   display: flex;
+}
+.inline-upload {
+  display: inline-block;
+  margin: 0 12px;
+}
+</style>
+
+<style>
+.import-error ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  max-height: 320px;
+  overflow: auto;
+  color: #d14343;
+  line-height: 1.7;
 }
 </style>

@@ -246,6 +246,83 @@ public class SalesShipmentService {
         shipmentMapper.deleteById(id);
     }
 
+    /**
+     * 红冲已确认的出库单（销售退货）。
+     *
+     * <p>与采购入库红冲镜像：反向加库存 → 回退订单发货进度 → 作废应收台账 → 单据置 REVERSED。</p>
+     *
+     * <p>关键细节：退回的库存按<b>原出库成本</b>入账，而不是按当前均价。
+     * 否则一进一出会把毛利做平，看起来"这笔生意没赚没赔"，而实际是退货。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void reverse(Long id, String reason) {
+        SalShipment shipment = shipmentMapper.selectById(id);
+        if (shipment == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "出库单不存在");
+        }
+        if (DocStatus.REVERSED.name().equals(shipment.getStatus())) {
+            throw BizException.of(ErrorCode.DOC_ALREADY_REVERSED, "该出库单已红冲，不能重复操作");
+        }
+        if (!DocStatus.CONFIRMED.name().equals(shipment.getStatus())) {
+            throw BizException.of(ErrorCode.DOC_STATUS_NOT_REVERSIBLE,
+                    "只有已确认的出库单可以红冲，当前状态：" + shipment.getStatus());
+        }
+
+        arApService.reverseBySource("SAL_SHIPMENT", id);
+
+        List<SalShipmentItem> items = shipmentItemMapper.selectList(
+                new QueryWrapper<SalShipmentItem>().eq("shipment_id", id));
+        for (SalShipmentItem item : items) {
+            if (item.getOrderItemId() != null) {
+                SalOrderItem orderItem = orderItemMapper.selectForUpdate(item.getOrderItemId());
+                if (orderItem != null) {
+                    BigDecimal shipped = nvl(orderItem.getShippedQty());
+                    BigDecimal after = shipped.subtract(item.getQty());
+                    orderItem.setShippedQty(after.signum() < 0 ? BigDecimal.ZERO : after);
+                    orderItemMapper.updateById(orderItem);
+                }
+            }
+            BigDecimal unitCost = item.getCostAmount() == null || item.getQty() == null || item.getQty().signum() == 0
+                    ? BigDecimal.ZERO
+                    : item.getCostAmount().divide(item.getQty(), 4, RoundingMode.HALF_UP);
+            inventoryService.changeStock(StockChangeCommand.builder()
+                    .bizType(BizType.SAL_SHIPMENT_REVERSE)
+                    .docNo(shipment.getDocNo())
+                    .warehouseId(shipment.getWarehouseId())
+                    .materialId(item.getMaterialId())
+                    .qty(item.getQty())
+                    .unitCost(unitCost)
+                    .refType("SAL_SHIPMENT")
+                    .refId(shipment.getId())
+                    .remark("红冲出库：" + (reason == null ? "未填写原因" : reason))
+                    .build());
+        }
+
+        shipment.setStatus(DocStatus.REVERSED.name());
+        shipment.setReversedAt(LocalDateTime.now());
+        shipment.setReverseReason(reason);
+        shipmentMapper.updateById(shipment);
+
+        rollbackOrderStatus(shipment.getOrderId());
+        log.info("销售出库红冲完成 docNo={} 原因={}", shipment.getDocNo(), reason);
+    }
+
+    private void rollbackOrderStatus(Long orderId) {
+        if (orderId == null) {
+            return;
+        }
+        SalOrder order = orderMapper.selectById(orderId);
+        if (order == null || !DocStatus.CLOSED.name().equals(order.getStatus())) {
+            return;
+        }
+        order.setStatus(DocStatus.CONFIRMED.name());
+        orderMapper.updateById(order);
+    }
+
+    private BigDecimal nvl(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
     private void refreshOrderStatus(Long orderId) {
         if (orderId == null) {
             return;

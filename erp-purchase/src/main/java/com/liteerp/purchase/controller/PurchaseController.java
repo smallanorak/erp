@@ -118,6 +118,15 @@ public class PurchaseController {
         return Result.ok();
     }
 
+    @Operation(summary = "红冲已确认的入库单（反向库存 + 作废应付）")
+    @PostMapping("/receipts/{id}/reverse")
+    @AuditLog(module = "采购", action = "红冲入库单")
+    public Result<Void> reverseReceipt(@PathVariable Long id,
+                                       @RequestParam(required = false) String reason) {
+        receiptService.reverse(id, reason);
+        return Result.ok();
+    }
+
     @Operation(summary = "作废入库单")
     @PostMapping("/receipts/{id}/cancel")
     @AuditLog(module = "采购", action = "作废入库单")

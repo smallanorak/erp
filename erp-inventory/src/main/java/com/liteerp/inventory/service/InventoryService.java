@@ -55,6 +55,7 @@ public class InventoryService {
     private final MdMaterialMapper materialMapper;
     private final MdWarehouseMapper warehouseMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final com.liteerp.common.util.DocNoGenerator docNoGenerator;
 
     /**
      * 执行一次库存变动。
@@ -135,6 +136,136 @@ public class InventoryService {
         log.info("库存变动 docNo={} material={} {} {} -> {}", cmd.getDocNo(), material.getCode(),
                 bizType.getLabel(), before, after);
         return new StockChangeResult(stock.getId(), unitCost, amount, after);
+    }
+
+    /**
+     * 期初库存导入。
+     *
+     * <p>三条约束，都是为了保账：</p>
+     * <ol>
+     *   <li>只允许对"当前无库存"的仓库×物料建账，已有库存要走库存调整，避免把期初当调整用；</li>
+     *   <li>同一文件里同一仓库同一物料不能出现两次（否则均价会被算两遍）；</li>
+     *   <li>全量校验通过才写入，任何一行有错整批不动。</li>
+     * </ol>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public com.liteerp.common.api.ImportResult importInitStock(java.io.InputStream in) {
+        List<com.liteerp.framework.excel.ExcelUtils.ExcelRow> rows;
+        try {
+            rows = com.liteerp.framework.excel.ExcelUtils.read(in);
+        } catch (IllegalArgumentException e) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, e.getMessage());
+        } catch (java.io.IOException e) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "文件读取失败，请确认是 .xlsx 格式且未加密");
+        }
+        if (rows.isEmpty()) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "文件里没有可导入的数据（从第 2 行开始填写）");
+        }
+
+        Map<String, MdWarehouse> warehouseByCode = new java.util.HashMap<>();
+        for (MdWarehouse w : warehouseMapper.selectList(null)) {
+            warehouseByCode.putIfAbsent(w.getCode(), w);
+        }
+        Map<String, MdMaterial> materialByCode = new java.util.HashMap<>();
+        for (MdMaterial m : materialMapper.selectList(null)) {
+            materialByCode.putIfAbsent(m.getCode(), m);
+        }
+
+        List<InitLine> lines = new ArrayList<>();
+        List<com.liteerp.common.api.ImportResult.RowError> errors = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        for (com.liteerp.framework.excel.ExcelUtils.ExcelRow row : rows) {
+            try {
+                String whCode = cellRequired(row, "仓库编码");
+                String matCode = cellRequired(row, "物料编码");
+                BigDecimal qty = cellDecimal(row, "期初数量", true);
+                BigDecimal cost = cellDecimal(row, "期初成本单价", true);
+                if (qty.signum() <= 0) {
+                    throw BizException.of(ErrorCode.PARAM_ERROR, "期初数量必须大于 0");
+                }
+                if (cost.signum() < 0) {
+                    throw BizException.of(ErrorCode.PARAM_ERROR, "期初成本单价不能为负数");
+                }
+                MdWarehouse warehouse = warehouseByCode.get(whCode);
+                if (warehouse == null) {
+                    throw BizException.of(ErrorCode.PARAM_ERROR, "仓库编码 " + whCode + " 不存在");
+                }
+                MdMaterial material = materialByCode.get(matCode);
+                if (material == null) {
+                    throw BizException.of(ErrorCode.PARAM_ERROR, "物料编码 " + matCode + " 不存在");
+                }
+                if (!seen.add(whCode + "|" + matCode)) {
+                    throw BizException.of(ErrorCode.PARAM_ERROR, "仓库[" + whCode + "]物料[" + matCode + "]在本文件中重复");
+                }
+                InvStock exist = stockMapper.selectOne(new QueryWrapper<InvStock>()
+                        .eq("warehouse_id", warehouse.getId())
+                        .eq("material_id", material.getId()));
+                if (exist != null && exist.getQty() != null && exist.getQty().signum() > 0) {
+                    throw BizException.of(ErrorCode.PARAM_ERROR,
+                            "该物料在此仓库已有库存 " + exist.getQty().stripTrailingZeros().toPlainString()
+                                    + "，期初建账只适用于无库存的商品");
+                }
+                lines.add(new InitLine(warehouse, material, qty, cost));
+            } catch (BizException e) {
+                errors.add(new com.liteerp.common.api.ImportResult.RowError(row.getRowNo(), e.getMessage()));
+            }
+        }
+        if (!errors.isEmpty()) {
+            return com.liteerp.common.api.ImportResult.rejected(rows.size(), errors);
+        }
+
+        String docNo = docNoGenerator.next("QC", null);
+        for (InitLine line : lines) {
+            changeStock(StockChangeCommand.builder()
+                    .bizType(BizType.STOCK_INIT)
+                    .docNo(docNo)
+                    .warehouseId(line.warehouse().getId())
+                    .materialId(line.material().getId())
+                    .qty(line.qty())
+                    .unitCost(line.cost())
+                    .refType("STOCK_INIT")
+                    .remark("期初建账导入")
+                    .build());
+        }
+        log.info("期初库存导入完成 docNo={} 行数={}", docNo, lines.size());
+        return com.liteerp.common.api.ImportResult.committed(rows.size(), lines.size());
+    }
+
+    /** 期初库存导入模板列 */
+    public List<com.liteerp.framework.excel.ExcelUtils.Column> initTemplateColumns() {
+        return List.of(
+                new com.liteerp.framework.excel.ExcelUtils.Column("仓库编码", true, "必须是系统内已有仓库编码", "WH01"),
+                new com.liteerp.framework.excel.ExcelUtils.Column("物料编码", true, "必须是系统内已有物料编码", "M-1001"),
+                new com.liteerp.framework.excel.ExcelUtils.Column("期初数量", true, "大于 0", "100"),
+                new com.liteerp.framework.excel.ExcelUtils.Column("期初成本单价", true, "用于计算库存金额与毛利，不能为空", "12.5"));
+    }
+
+    private String cellRequired(com.liteerp.framework.excel.ExcelUtils.ExcelRow row, String header) {
+        String value = row.get(header);
+        if (!StringUtils.hasText(value)) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "「" + header + "」不能为空");
+        }
+        return value.trim();
+    }
+
+    private BigDecimal cellDecimal(com.liteerp.framework.excel.ExcelUtils.ExcelRow row,
+                                   String header, boolean required) {
+        String value = row.get(header);
+        if (!StringUtils.hasText(value)) {
+            if (required) {
+                throw BizException.of(ErrorCode.PARAM_ERROR, "「" + header + "」不能为空");
+            }
+            return BigDecimal.ZERO;
+        }
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException e) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "「" + header + "」不是有效数字：" + value);
+        }
+    }
+
+    private record InitLine(MdWarehouse warehouse, MdMaterial material, BigDecimal qty, BigDecimal cost) {
     }
 
     /**
@@ -282,11 +413,11 @@ public class InventoryService {
                 """, tenantId, monthStart));
         result.put("receivable", queryScalar("""
                 select coalesce(sum(balance),0) from fin_ar_ap
-                where deleted = 0 and type = 'AR' and status <> 'SETTLED' and tenant_id = ?
+                where deleted = 0 and type = 'AR' and status not in ('SETTLED','REVERSED') and tenant_id = ?
                 """, tenantId));
         result.put("payable", queryScalar("""
                 select coalesce(sum(balance),0) from fin_ar_ap
-                where deleted = 0 and type = 'AP' and status <> 'SETTLED' and tenant_id = ?
+                where deleted = 0 and type = 'AP' and status not in ('SETTLED','REVERSED') and tenant_id = ?
                 """, tenantId));
         return result;
     }

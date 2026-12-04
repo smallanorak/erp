@@ -114,6 +114,15 @@ public class SalesController {
         return Result.ok();
     }
 
+    @Operation(summary = "红冲已确认的出库单（反向库存 + 作废应收）")
+    @PostMapping("/shipments/{id}/reverse")
+    @AuditLog(module = "销售", action = "红冲出库单")
+    public Result<Void> reverseShipment(@PathVariable Long id,
+                                        @RequestParam(required = false) String reason) {
+        shipmentService.reverse(id, reason);
+        return Result.ok();
+    }
+
     @Operation(summary = "作废出库单")
     @PostMapping("/shipments/{id}/cancel")
     @AuditLog(module = "销售", action = "作废出库单")

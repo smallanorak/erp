@@ -9,6 +9,19 @@
       <el-checkbox v-model="query.onlyPositive" @change="reload">只看有库存</el-checkbox>
       <el-button @click="reload">查询</el-button>
       <div class="spacer"></div>
+      <el-button text @click="downloadInitTpl">
+        <el-icon><Download /></el-icon>期初模板
+      </el-button>
+      <el-upload
+        :show-file-list="false"
+        :before-upload="importInit"
+        accept=".xlsx"
+        class="inline-upload"
+      >
+        <el-button :loading="importing">
+          <el-icon><Upload /></el-icon>期初建账导入
+        </el-button>
+      </el-upload>
       <el-tag type="danger" effect="plain">低库存预警 {{ warnings.length }} 项</el-tag>
     </div>
 
@@ -63,6 +76,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { inventoryApi, warehouseApi } from '../../api'
 
 const rows = ref([])
@@ -100,6 +114,57 @@ onMounted(async () => {
   warnings.value = await inventoryApi.warning()
   load()
 })
+
+// ---------- 期初建账导入 ----------
+
+const importing = ref(false)
+
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c])
+}
+
+async function downloadInitTpl() {
+  const blob = await inventoryApi.downloadInitTemplate()
+  const url = URL.createObjectURL(new Blob([blob]))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = '期初库存导入模板.xlsx'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function importInit(file) {
+  importing.value = true
+  try {
+    const res = await inventoryApi.importInitStock(file)
+    if (res.committed) {
+      ElMessage.success(`期初建账成功 ${res.success} 条，库存金额已按成本价入账`)
+      warnings.value = await inventoryApi.warning()
+      reload()
+    } else {
+      const list = res.errors
+        .map((e) => `<li>第 ${e.rowNo} 行：${escapeHtml(e.message)}</li>`)
+        .join('')
+      ElMessageBox.alert(
+        `<div class="import-error">
+           <p>共 ${res.failed} 行有问题，<b>本次未写入任何数据</b>。</p>
+           <ul>${list}</ul>
+         </div>`,
+        '期初导入被拒绝',
+        {
+          dangerouslyUseHTMLString: true,
+          confirmButtonText: '知道了',
+          customStyle: { maxWidth: '560px' }
+        }
+      )
+    }
+  } finally {
+    importing.value = false
+  }
+  return false
+}
 </script>
 
 <style scoped>
@@ -107,5 +172,20 @@ onMounted(async () => {
   margin-top: 14px;
   justify-content: flex-end;
   display: flex;
+}
+.inline-upload {
+  display: inline-block;
+  margin: 0 12px;
+}
+</style>
+
+<style>
+.import-error ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  max-height: 320px;
+  overflow: auto;
+  color: #d14343;
+  line-height: 1.7;
 }
 </style>

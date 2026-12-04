@@ -234,6 +234,68 @@ if ($bigOrder) {
     Assert-True $true "超量订单/出库被拦截"
 }
 
+Write-Host "`n=== 11. Excel 批量导入 ===" -ForegroundColor Cyan
+$authHeader = @{ Authorization = "Bearer $token" }
+$tplPath = Join-Path $env:TEMP ("liteerp-md-" + [guid]::NewGuid().ToString("N") + ".xlsx")
+try {
+    Invoke-WebRequest -Uri "$BaseUrl/api/md/materials/import-template" -Headers $authHeader -OutFile $tplPath -UseBasicParsing | Out-Null
+    Assert-True ((Get-Item $tplPath).Length -gt 2000) "物料导入模板下载成功（$((Get-Item $tplPath).Length) 字节）"
+
+    # 模板第 2 行本身就是示例数据，直接上传即可验证解析链路
+    $imp = Invoke-RestMethod -Uri "$BaseUrl/api/md/materials/import" -Method Post -Headers $authHeader -Form @{ file = Get-Item $tplPath }
+    $importOk = ($imp.data.success -eq 1 -and $imp.data.committed) -or
+                ($imp.data.errors -and $imp.data.errors[0].message -match "已存在")
+    Assert-True $importOk "物料导入：新增成功或编码已存在（success=$($imp.data.success) failed=$($imp.data.failed)）"
+} finally {
+    Remove-Item $tplPath -ErrorAction SilentlyContinue
+}
+
+$invTpl = Join-Path $env:TEMP ("liteerp-inv-" + [guid]::NewGuid().ToString("N") + ".xlsx")
+try {
+    Invoke-WebRequest -Uri "$BaseUrl/api/inv/stocks/import-template" -Headers $authHeader -OutFile $invTpl -UseBasicParsing | Out-Null
+    $impInv = Invoke-RestMethod -Uri "$BaseUrl/api/inv/stocks/import" -Method Post -Headers $authHeader -Form @{ file = Get-Item $invTpl }
+    # 已有库存时必须被拒，这是期初建账的保护逻辑
+    $guardOk = ($impInv.data.success -eq 1 -and $impInv.data.committed) -or
+               ($impInv.data.errors -and $impInv.data.errors[0].message -match "已有库存|已存在")
+    Assert-True $guardOk "期初库存导入：首次成功或已有库存被拒（success=$($impInv.data.success)）"
+} finally {
+    Remove-Item $invTpl -ErrorAction SilentlyContinue
+}
+
+Write-Host "`n=== 12. 红冲（反向库存 + 作废往来账） ===" -ForegroundColor Cyan
+$receipts = Invoke-Api -Method Get -Path "/api/pur/receipts?size=10" -Token $token
+$target = $receipts.records | Where-Object { $_.status -eq "CONFIRMED" } | Select-Object -First 1
+if ($target) {
+    $beforeReverse = Get-StockOf -Code "M-1001" -Token $token
+    Invoke-Api -Method Post -Path "/api/pur/receipts/$($target.id)/reverse?reason=smoke-test" -Token $token | Out-Null
+    $afterReverse = Get-StockOf -Code "M-1001" -Token $token
+    $reversed = Invoke-Api -Method Get -Path "/api/pur/receipts/$($target.id)" -Token $token
+    Assert-True ($reversed.receipt.status -eq "REVERSED") "入库单红冲后状态 REVERSED（$($target.docNo)）"
+    Assert-True ($afterReverse.qty -lt $beforeReverse.qty) "红冲后库存回落 $($beforeReverse.qty) → $($afterReverse.qty)"
+
+    $dupBlocked = $false
+    try {
+        Invoke-Api -Method Post -Path "/api/pur/receipts/$($target.id)/reverse" -Token $token | Out-Null
+    } catch {
+        $dupBlocked = $_.Exception.Message -match "6002|已红冲"
+    }
+    Assert-True $dupBlocked "重复红冲被拦截"
+} else {
+    Assert-True $false "找不到可红冲的已确认入库单"
+}
+
+$shipments = Invoke-Api -Method Get -Path "/api/sal/shipments?size=10" -Token $token
+$settledShipment = $shipments.records | Where-Object { $_.status -eq "CONFIRMED" } | Select-Object -First 1
+if ($settledShipment) {
+    $settleBlocked = $false
+    try {
+        Invoke-Api -Method Post -Path "/api/sal/shipments/$($settledShipment.id)/reverse" -Token $token | Out-Null
+    } catch {
+        $settleBlocked = $_.Exception.Message -match "5002|已发生核销"
+    }
+    Assert-True $settleBlocked "已核销的出库单不允许红冲"
+}
+
 Write-Host "`n============================================" -ForegroundColor Yellow
 Write-Host " 通过: $($script:passed)   失败: $($script:failed)" -ForegroundColor Yellow
 Write-Host "============================================" -ForegroundColor Yellow

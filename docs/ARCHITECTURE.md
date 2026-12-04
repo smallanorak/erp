@@ -157,14 +157,14 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 ### ADR-005：统一单据状态机
 
-**决策**：所有业务单据复用 `DocStatus`（DRAFT / CONFIRMED / CLOSED / CANCELLED），不各写各的。
+**决策**：所有业务单据复用 `DocStatus`（DRAFT / CONFIRMED / CLOSED / REVERSED / CANCELLED），不各写各的。
 
 **理由**：
 - 用户心智一致："没确认的都能改，确认了都不能改"。
 - 减少状态组合爆炸：4 个状态 → 5 条合法迁移，测试用例可控。
 - 已确认单据不可编辑，从机制上杜绝"改了单子但库存没跟着改"的经典事故。
 
-**违约处理**：已确认单据只能作废（未产生下游）或红冲（已产生下游，规划中）。
+**违约处理**：已确认单据只能作废（未产生下游）或红冲（已产生下游，实现见 ADR-009）。
 
 ---
 
@@ -201,6 +201,42 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 **理由**：审计的价值在于"出事时能查到"。异步队列在进程崩溃时会丢审计，恰恰是最需要它的时候没有。
 
 **代价**：每次写操作多一次 DB 写入。实测增加 1～3ms。
+
+---
+
+### ADR-009：红冲在原单上打标记，不新建红字单据
+
+**决策**：`POST /api/pur/receipts/{id}/reverse` 与 `/api/sal/shipments/{id}/reverse` 不生成红字单据，而是在原单写 `status=REVERSED`、`reversed_at`、`reverse_reason`，并生成一条反向库存流水；对应往来账置 `REVERSED`、余额清零（原金额保留供审计）。
+
+**理由**：
+- 红字单据会让"这张单到底做了几次"变得不可数，而 SME 的会计习惯是"在原件上划掉并注明原因"。
+- 反向流水 + 原流水成对出现，库存流水能完整回放"入 100 → 冲回 -100"，对账时一眼能看懂。
+- 一个字段改状态，比多一张单据少一半的列表页、查询条件和权限点。
+
+**硬约束：往来账必须完全未核销才允许红冲。** 已核销说明钱已经动过，必须先反核销对应收付款单——否则会出现"账没了但钱还在"的黑洞。校验抛 `FIN_ACCOUNT_SETTLED_CANNOT_REVERSE(5002)`，错误信息带上具体单号与已核销金额。
+
+**退回库存的价格策略（关键）**：
+- 销售出库红冲按**原出库成本**（`item.costAmount / item.qty`，保留 4 位）回补库存，不用当前移动加权均价。否则一进一出会把毛利做平，看起来"这笔生意没赚没赔"，而实际是退货——成本被悄悄摊到了别的批次上。
+- 采购入库红冲走 `changeStock` 标准出库分支（按当前均价），因为退给供应商时库里已有的货就是按现价计量的。
+
+**代价**：原单被"冻结"为历史，不能复用单号重开。重做业务要新开一张单，这符合审计直觉。
+
+---
+
+### ADR-010：Excel 导入用 Apache POI 手写，不引 EasyExcel
+
+**决策**：`erp-framework` 内置 `ExcelUtils`（`read` / `writeTemplate`），基于 poi-ooxml 5.2.5。
+
+**理由**：
+导入是"用户一定会用错"的功能。第 7 行第 3 列填了"个"却要求数字，必须能精确回到"第 7 行、单位名称不存在"。EasyExcel 的 Listener 模型把行号、列名、校验上下文摊在回调里，封装层的抽象反而成了障碍；POI 直接读 `Row`/`Cell`，报错信息的构造最直接。
+
+**导入策略：全量校验，全成功才写库。** `ImportResult` 的 `committed` 字段是唯一真相：任何一行有错就整批拒绝，返回行号 + 原因（最多 200 条），一行不落。部分成功会让用户面对"到底导进去多少"的扯皮，不如不给。
+
+**模板设计**：列提示写进**单元格批注（Cell Comment）**，不单独占一行。单独占行会被 `ExcelUtils.read` 当成数据行解析并报错——这是实际踩过的坑。改后模板 = 表头 + 1 行示例，示例数据可直接上传跑通闭环，也成了冒烟脚本的自测素材。
+
+**期初库存额外三条保护**：只允许对"当前无库存"的仓库×物料建账；同一文件里同一仓库同一物料不得出现两次；成本单价不得为负。
+
+**已知坑**：POI 的 `ClientAnchor` 不能复用——所有列共用一个 anchor 会被判定为同一单元格重复批注（`Multiple cell comments in one cell are not allowed`）。每列必须 `createHelper().createClientAnchor()` 新建。
 
 ---
 
@@ -296,6 +332,37 @@ POST /api/fin/settlements
         └─ 写 fin_settlement_item
 ```
 
+### 5.4 单据红冲（采购入库 / 销售出库）
+
+```
+POST /api/pur/receipts/{id}/reverse?reason=录错了
+  ├─ 锁单据行，校验 status == CONFIRMED（否则 6001 / 6002）
+  ├─ 先冲往来账：ArApService.reverseBySource("PUR_RECEIPT", id)
+  │     ├─ 锁 fin_ar_ap
+  │     ├─ 若 settled_amount > 0 → 抛 5002（提示先反核销，带单号与已核销额）
+  │     └─ status = REVERSED，balance = 0，原 amount 保留
+  ├─ 反向库存流水（BizType = PUR_RECEIPT_REVERSE，方向 -1）
+  │     └─ 采购红冲按当前均价出库；销售红冲按 item.costAmount/qty（4 位）回补
+  ├─ 回退订单 received_qty / shipped_qty，必要时回滚订单状态
+  └─ 单据写 status = REVERSED + reversed_at + reverse_reason
+```
+
+**顺序不能反**：先冲往来账再动库存。如果先出库存、后冲账失败回滚，事务虽能兜住，但把"最容易失败的一步"放最前面，能让错误在还没发生副作用时就暴露。
+
+### 5.5 Excel 批量导入
+
+```
+POST /api/md/materials/import  (multipart: file)
+  ├─ 校验扩展名 .xlsx
+  ├─ ExcelUtils.read → List<ExcelRow>（rowNo 从 2 起，cells 按表头取值）
+  ├─ for each 行: buildFromRow(row) → 逐行校验（必填/数字/状态/外键是否存在）
+  │     └─ 任何异常 → RowError(rowNo, message)，继续解析不中断
+  ├─ errors 非空 → ImportResult.rejected(total, errors)，不写库
+  └─ 全部通过 → saveBatch(entities, 200) 后返回 committed = true
+```
+
+前端 `before-upload` 返回 `false` 阻止 el-upload 自带上传，改由 `uploadFile()` 走统一 axios 实例，这样 token 注入和错误提示与其他接口一致。
+
 ---
 
 ## 六、API 规范
@@ -327,8 +394,13 @@ POST /api/fin/settlements
 | GET | `/api/pur/orders` `.../orders/{id}` | 采购订单列表 / 详情 |
 | POST | `/api/pur/orders/{id}/confirm` | 确认订单 |
 | POST | `/api/pur/receipts/{id}/confirm` | 确认入库（联动库存+应付） |
+| POST | `/api/pur/receipts/{id}/reverse?reason=` | 红冲入库（反向流水+作废应付） |
 | POST | `/api/sal/shipments/{id}/confirm` | 确认出库（联动库存+应收） |
+| POST | `/api/sal/shipments/{id}/reverse?reason=` | 红冲出库（按原成本回补库存+作废应收） |
 | GET | `/api/inv/stocks` `.../txns` `.../stocks/warning` `.../summary` | 库存查询 |
+| POST | `/api/md/{materials\|customers\|suppliers\|warehouses\|units}/import` | Excel 批量导入（multipart，字段 `file`） |
+| GET | `/api/md/{...}/import-template` | 下载导入模板（.xlsx） |
+| POST | `/api/inv/stocks/import` `GET .../import-template` | 期初建账导入 / 模板 |
 | GET | `/api/fin/arap` `.../arap/summary` `.../arap/open` | 往来账 |
 | POST | `/api/fin/settlements` | 收付款核销 |
 | GET/POST | `/api/system/users` | 用户管理（ADMIN） |
@@ -362,6 +434,8 @@ POST /api/fin/settlements
 | 两人同时入库同一物料 | 库存覆盖丢失 | `select ... for update` 锁行 |
 | 首次建库存记录并发 | 插入冲突 | 唯一索引 + `DuplicateKeyException` 兜底重查 |
 | 同一入库单被重复点确认 | 重复入库 | 状态机 + 事务：第二次读到 CONFIRMED 直接抛错 |
+| 同一单据被重复红冲 | 库存冲两次 | 状态机 `CONFIRMED → REVERSED`，第二次抛 `DOC_ALREADY_REVERSED(6002)` |
+| 红冲时往来账已核销 | 账冲了钱还在 | 先锁 `fin_ar_ap` 校验余额=原额，否则抛 5002 并提示先反核销 |
 | 超量入库 | 订单执行数溢出 | 锁订单行 + `received_qty + qty <= qty` 校验 |
 | 同一应收被两笔收款同时核销 | 超额核销 | 锁 `fin_ar_ap` 行 + 余额校验 |
 
@@ -430,9 +504,10 @@ erp-plugin-api
 | 项 | 影响 | 计划 |
 | --- | --- | --- |
 | 无总账/凭证 | 不满足需要出财务报表的客户 | 提供导出接口对接专业财务软件 |
-| 已确认单据不能红冲 | 只能作废未过账单据 | M6 实现红字单据 |
+| 红冲不生成红字单据 | 原单冻结，重做业务需新开单 | 设计如此（ADR-009），符合审计直觉 |
 | 无批次/序列号 | 不适用食品、医药、电子元器件追溯 | 按需做成可选插件 |
-| 无 Excel 导入 | 迁移靠 API 或手工录入 | M5 优先做 |
+| 导入只收 .xlsx | 不支持 .xls / CSV，单文件上限 5000 行 | 按需扩展 `ExcelUtils.read` 入参 |
+| 期初建账不可二次导入 | 已有库存的仓库×物料被拒绝 | 后续走"库存调整单" |
 | JWT 无黑名单 | 登出后 token 在有效期内仍可用 | 可选 Redis 模块 |
 | 审计表无归档 | 长期运行会膨胀 | 按季度归档到冷表 |
 | 前端包 1.2MB | 首屏偏大 | 按需引入 Element Plus 组件 |
@@ -448,11 +523,11 @@ mvn clean install -DskipTests
 # 启动（H2）
 java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
-# 端到端验证（27 项断言，可重复执行）
+# 端到端验证（34 项断言，可重复执行）
 pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 # 前端
 cd erp-web && npm install && npm run dev
 ```
 
-端到端脚本覆盖：登录鉴权、主数据、采购订单流转、分批入库、库存与成本、应付生成、销售出库、成本结转、应收生成、收款核销、流水回放、超卖拦截。
+端到端脚本覆盖：登录鉴权、主数据、采购订单流转、分批入库、库存与成本、应付生成、销售出库、成本结转、应收生成、收款核销、流水回放、超卖拦截、Excel 批量导入与模板下载、采购/销售单据红冲（含已核销拦截与重复红冲拦截）。

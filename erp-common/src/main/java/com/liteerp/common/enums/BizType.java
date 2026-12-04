@@ -6,7 +6,9 @@ package com.liteerp.common.enums;
 public enum BizType {
 
     PUR_RECEIPT("采购入库", 1),
+    PUR_RECEIPT_REVERSE("采购入库红冲", -1),
     SAL_SHIPMENT("销售出库", -1),
+    SAL_SHIPMENT_REVERSE("销售出库红冲", 1),
     STOCK_TRANSFER_OUT("调拨出库", -1),
     STOCK_TRANSFER_IN("调拨入库", 1),
     STOCK_ADJUST("库存调整", 0),

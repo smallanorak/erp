@@ -66,6 +66,40 @@ public class ArApService {
         return arAp;
     }
 
+    /**
+     * 红冲某张业务单据产生的往来账。
+     *
+     * <p>约束：只有"完全未核销"的台账才允许红冲。已核销意味着钱已经动过，
+     * 必须先把收款/付款单反核销，再红冲，否则会出现"账没了但钱还在"的黑洞。</p>
+     *
+     * <p>红冲后置 REVERSED 并把余额清零，而不是物理删除：
+     * 原始金额要留着，否则审计时无法解释"这笔 2850 去哪了"。</p>
+     */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public int reverseBySource(String sourceType, Long sourceId) {
+        List<FinArAp> items = arApMapper.selectList(new QueryWrapper<FinArAp>()
+                .eq("source_type", sourceType)
+                .eq("source_id", sourceId));
+        int count = 0;
+        for (FinArAp item : items) {
+            if ("REVERSED".equals(item.getStatus())) {
+                continue;
+            }
+            BigDecimal settled = item.getSettledAmount() == null ? BigDecimal.ZERO : item.getSettledAmount();
+            if (settled.signum() > 0) {
+                throw BizException.of(ErrorCode.FIN_ACCOUNT_SETTLED_CANNOT_REVERSE,
+                        String.format("往来账 %s 已核销 %s，请先反核销对应收付款单再红冲",
+                                item.getDocNo(), settled.stripTrailingZeros().toPlainString()));
+            }
+            item.setStatus("REVERSED");
+            item.setBalance(BigDecimal.ZERO);
+            item.setRemark((item.getRemark() == null ? "" : item.getRemark() + "；") + "来源单据已红冲");
+            arApMapper.updateById(item);
+            count++;
+        }
+        return count;
+    }
+
     public PageResult<FinArAp> page(ArApQuery query) {
         QueryWrapper<FinArAp> wrapper = new QueryWrapper<>();
         if (StringUtils.hasText(query.getType())) {

@@ -26,10 +26,11 @@
             <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="confirm(row)">确认出库</el-button>
             <el-button v-if="row.status === 'DRAFT'" link type="danger" @click="cancel(row)">作废</el-button>
+            <el-button v-if="row.status === 'CONFIRMED'" link type="warning" @click="reverse(row)">红冲</el-button>
             <el-button link type="info" @click="openDetail(row)">明细</el-button>
           </template>
         </el-table-column>
@@ -55,7 +56,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { salesApi } from '../../api'
 
 const rows = ref([])
@@ -69,10 +70,10 @@ function money(v) {
   return Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function statusText(s) {
-  return { DRAFT: '草稿', CONFIRMED: '已出库', CANCELLED: '已作废' }[s] || s
+  return { DRAFT: '草稿', CONFIRMED: '已出库', REVERSED: '已红冲', CANCELLED: '已作废' }[s] || s
 }
 function statusType(s) {
-  return { DRAFT: 'info', CONFIRMED: 'success', CANCELLED: 'danger' }[s] || ''
+  return { DRAFT: 'info', CONFIRMED: 'success', REVERSED: 'warning', CANCELLED: 'danger' }[s] || ''
 }
 
 async function load() {
@@ -100,6 +101,29 @@ async function confirm(row) {
 async function cancel(row) {
   await salesApi.cancelShipment(row.id)
   ElMessage.success('已作废')
+  load()
+}
+
+async function reverse(row) {
+  let reason
+  try {
+    const res = await ElMessageBox.prompt(
+      '红冲会把这张单的出库数量全部退回库存（按原出库成本入账），并作废对应应收凭证。此操作不可撤销。',
+      `红冲出库单 ${row.docNo}`,
+      {
+        inputPlaceholder: '如：客户退货 / 发错货',
+        inputValidator: (v) => (v && v.trim() ? true : '请填写红冲原因'),
+        confirmButtonText: '确认红冲',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+    reason = res.value.trim()
+  } catch {
+    return
+  }
+  await salesApi.reverseShipment(row.id, reason)
+  ElMessage.success('已红冲，库存与应收已同步冲回')
   load()
 }
 

@@ -247,6 +247,85 @@ public class PurchaseReceiptService {
     }
 
     /**
+     * 红冲已确认的入库单（退货/录错）。
+     *
+     * <p>一次事务内做四件事：反向扣库存 → 回退订单执行进度 → 作废应付台账 → 单据置 REVERSED。
+     * 任何一步失败整体回滚，不留"库存退了但应付还挂着"的中间态。</p>
+     *
+     * <p>前置约束：应付必须完全未核销。已核销说明钱已经付出去或收回，
+     * 必须先把收付款单反核销，否则红冲后账与钱对不上。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void reverse(Long id, String reason) {
+        PurReceipt receipt = receiptMapper.selectById(id);
+        if (receipt == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "入库单不存在");
+        }
+        if (DocStatus.REVERSED.name().equals(receipt.getStatus())) {
+            throw BizException.of(ErrorCode.DOC_ALREADY_REVERSED, "该入库单已红冲，不能重复操作");
+        }
+        if (!DocStatus.CONFIRMED.name().equals(receipt.getStatus())) {
+            throw BizException.of(ErrorCode.DOC_STATUS_NOT_REVERSIBLE,
+                    "只有已确认的入库单可以红冲，当前状态：" + receipt.getStatus());
+        }
+
+        // 先校验往来账是否可冲，避免做完一堆库存操作才发现被核销卡住
+        arApService.reverseBySource("PUR_RECEIPT", id);
+
+        List<PurReceiptItem> items = receiptItemMapper.selectList(
+                new QueryWrapper<PurReceiptItem>().eq("receipt_id", id));
+        for (PurReceiptItem item : items) {
+            if (item.getOrderItemId() != null) {
+                PurOrderItem orderItem = orderItemMapper.selectForUpdate(item.getOrderItemId());
+                if (orderItem != null) {
+                    BigDecimal received = nvl(orderItem.getReceivedQty());
+                    BigDecimal after = received.subtract(item.getQty());
+                    orderItem.setReceivedQty(after.signum() < 0 ? BigDecimal.ZERO : after);
+                    orderItemMapper.updateById(orderItem);
+                }
+            }
+            // 反向出库：库存不足会抛 STOCK_NOT_ENOUGH，说明货已经卖掉/领用了，不允许红冲
+            inventoryService.changeStock(StockChangeCommand.builder()
+                    .bizType(BizType.PUR_RECEIPT_REVERSE)
+                    .docNo(receipt.getDocNo())
+                    .warehouseId(receipt.getWarehouseId())
+                    .materialId(item.getMaterialId())
+                    .qty(item.getQty())
+                    .refType("PUR_RECEIPT")
+                    .refId(receipt.getId())
+                    .remark("红冲入库：" + (reason == null ? "未填写原因" : reason))
+                    .build());
+        }
+
+        receipt.setStatus(DocStatus.REVERSED.name());
+        receipt.setReversedAt(LocalDateTime.now());
+        receipt.setReverseReason(reason);
+        receiptMapper.updateById(receipt);
+
+        rollbackOrderStatus(receipt.getOrderId());
+        log.info("采购入库红冲完成 docNo={} 原因={}", receipt.getDocNo(), reason);
+    }
+
+    /**
+     * 红冲后把"已关闭"的订单退回"已确认"，否则订单会被错误地标记为执行完毕。
+     */
+    private void rollbackOrderStatus(Long orderId) {
+        if (orderId == null) {
+            return;
+        }
+        PurOrder order = orderMapper.selectById(orderId);
+        if (order == null || !DocStatus.CLOSED.name().equals(order.getStatus())) {
+            return;
+        }
+        order.setStatus(DocStatus.CONFIRMED.name());
+        orderMapper.updateById(order);
+    }
+
+    private BigDecimal nvl(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
+    /**
      * 订单全部入库后自动关闭。
      */
     private void refreshOrderStatus(Long orderId) {

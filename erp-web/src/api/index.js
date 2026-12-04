@@ -13,8 +13,17 @@ function masterData(resource) {
     list: () => request.get(`/md/${resource}/list`),
     detail: (id) => request.get(`/md/${resource}/${id}`),
     save: (data) => request.post(`/md/${resource}`, data),
-    remove: (id) => request.delete(`/md/${resource}/${id}`)
+    remove: (id) => request.delete(`/md/${resource}/${id}`),
+    importExcel: (file) => uploadFile(`/md/${resource}/import`, file),
+    downloadTemplate: () => request.get(`/md/${resource}/import-template`, { responseType: 'blob' })
   }
+}
+
+// 统一的 multipart 上传封装
+function uploadFile(url, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post(url, form, { headers: { 'Content-Type': 'multipart/form-data' } })
 }
 
 export const materialApi = masterData('materials')
@@ -37,6 +46,8 @@ export const purchaseApi = {
   receiptDetail: (id) => request.get(`/pur/receipts/${id}`),
   saveReceipt: (data) => request.post('/pur/receipts', data),
   confirmReceipt: (id) => request.post(`/pur/receipts/${id}/confirm`),
+  reverseReceipt: (id, reason) =>
+    request.post(`/pur/receipts/${id}/reverse`, null, { params: { reason } }),
   cancelReceipt: (id) => request.post(`/pur/receipts/${id}/cancel`),
   deleteReceipt: (id) => request.delete(`/pur/receipts/${id}`)
 }
@@ -55,6 +66,8 @@ export const salesApi = {
   shipmentDetail: (id) => request.get(`/sal/shipments/${id}`),
   saveShipment: (data) => request.post('/sal/shipments', data),
   confirmShipment: (id) => request.post(`/sal/shipments/${id}/confirm`),
+  reverseShipment: (id, reason) =>
+    request.post(`/sal/shipments/${id}/reverse`, null, { params: { reason } }),
   cancelShipment: (id) => request.post(`/sal/shipments/${id}/cancel`),
   deleteShipment: (id) => request.delete(`/sal/shipments/${id}`)
 }
@@ -64,7 +77,9 @@ export const inventoryApi = {
   stocks: (params) => request.get('/inv/stocks', { params }),
   warning: () => request.get('/inv/stocks/warning'),
   txns: (params) => request.get('/inv/txns', { params }),
-  summary: () => request.get('/inv/summary')
+  summary: () => request.get('/inv/summary'),
+  importInitStock: (file) => uploadFile('/inv/stocks/import', file),
+  downloadInitTemplate: () => request.get('/inv/stocks/import-template', { responseType: 'blob' })
 }
 
 // ---------- 往来账 ----------

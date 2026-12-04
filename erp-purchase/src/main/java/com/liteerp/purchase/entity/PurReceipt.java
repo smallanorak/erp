@@ -29,10 +29,16 @@ public class PurReceipt extends BaseEntity {
 
     private LocalDate receiptDate;
 
-    @Schema(description = "DRAFT / CONFIRMED / CANCELLED")
+    @Schema(description = "DRAFT / CONFIRMED / REVERSED / CANCELLED")
     private String status;
 
     private BigDecimal totalAmount;
     private String remark;
     private LocalDateTime confirmedAt;
+
+    @Schema(description = "红冲时间，非空表示已红冲")
+    private LocalDateTime reversedAt;
+
+    @Schema(description = "红冲原因，便于事后追溯是谁、为什么冲的")
+    private String reverseReason;
 }

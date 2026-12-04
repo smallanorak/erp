@@ -1,17 +1,28 @@
 package com.liteerp.inventory.controller;
 
+import com.liteerp.common.api.ImportResult;
 import com.liteerp.common.api.PageResult;
 import com.liteerp.common.api.Result;
+import com.liteerp.common.exception.BizException;
+import com.liteerp.common.exception.ErrorCode;
+import com.liteerp.framework.audit.AuditLog;
+import com.liteerp.framework.excel.ExcelUtils;
 import com.liteerp.inventory.entity.InvTxn;
 import com.liteerp.inventory.service.InventoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -46,5 +57,34 @@ public class InventoryController {
     @GetMapping("/summary")
     public Result<Map<String, Object>> summary() {
         return Result.ok(inventoryService.summary());
+    }
+
+    @Operation(summary = "期初库存 Excel 导入（仅限无库存的商品）")
+    @PostMapping("/stocks/import")
+    @AuditLog(module = "库存", action = "期初建账导入")
+    public Result<ImportResult> importInitStock(@RequestParam("file") MultipartFile file) throws IOException {
+        checkExcel(file);
+        return Result.ok(inventoryService.importInitStock(file.getInputStream()));
+    }
+
+    @Operation(summary = "下载期初库存导入模板")
+    @GetMapping("/stocks/import-template")
+    public void importTemplate(HttpServletResponse response) throws IOException {
+        String fileName = URLEncoder.encode("期初库存导入模板.xlsx", StandardCharsets.UTF_8)
+                .replace("+", "%20");
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setCharacterEncoding("utf-8");
+        response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + fileName);
+        ExcelUtils.writeTemplate(response.getOutputStream(), inventoryService.initTemplateColumns());
+    }
+
+    private void checkExcel(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "请选择要上传的 Excel 文件");
+        }
+        String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        if (!name.endsWith(".xlsx")) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "仅支持 .xlsx 格式，请用 Excel 另存为 xlsx 后重试");
+        }
     }
 }

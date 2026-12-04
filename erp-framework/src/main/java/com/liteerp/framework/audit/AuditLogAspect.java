@@ -58,10 +58,12 @@ public class AuditLogAspect {
         String params = safeParams(pjp.getArgs());
 
         jdbcTemplate.update("""
-                        insert into sys_audit_log(tenant_id, user_id, username, module, action, target,
+                        insert into sys_audit_log(id, tenant_id, user_id, username, module, action, target,
                                                   request_uri, request_ip, params, success, error_msg, cost_ms, created_at)
-                        values(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """,
+                // 审计表由原生 SQL 写入，不经过 MyBatis-Plus 的 ID 填充，必须显式给主键
+                com.baomidou.mybatisplus.core.toolkit.IdWorker.getId(),
                 TenantContext.getTenantId(), TenantContext.getUserId(), TenantContext.getUsername(),
                 annotation.module(), annotation.action(), target,
                 truncate(uri, 255), truncate(ip, 64), truncate(params, 2000),

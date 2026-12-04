@@ -29,6 +29,11 @@ public enum ErrorCode {
     SAL_SHIPMENT_QTY_EXCEED(4002, "出库数量超过订单可出库数量"),
 
     FIN_ACCOUNT_STATUS_INVALID(5001, "往来账状态不允许该操作"),
+    FIN_ACCOUNT_SETTLED_CANNOT_REVERSE(5002, "往来账已发生核销，请先反核销再红冲"),
+
+    DOC_STATUS_NOT_REVERSIBLE(6001, "当前单据状态不允许红冲"),
+    DOC_ALREADY_REVERSED(6002, "该单据已红冲，不能重复操作"),
+    DOC_NOT_FOUND(6003, "单据不存在"),
 
     TENANT_INVALID(9001, "租户不存在或已停用"),
     TENANT_DISABLED(9002, "租户已停用"),
