@@ -6,3 +6,6 @@ contact_links:
   - name: 想参与贡献，先看贡献指南
     url: https://github.com/smallanorak/erp/blob/main/docs/CONTRIBUTING.md
     about: 开发规范、提交约束、代码红线、冒烟脚本怎么跑
+  - name: 想先跑起来看看，看 README 快速启动
+    url: https://github.com/smallanorak/erp#快速启动
+    about: 一条命令起 H2 演示环境，admin / admin123
