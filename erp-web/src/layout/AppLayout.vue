@@ -1,0 +1,228 @@
+<template>
+  <el-container class="layout">
+    <el-aside :width="collapsed ? '64px' : '220px'" class="aside">
+      <div class="brand" :class="{ mini: collapsed }">
+        <div class="logo">LE</div>
+        <span v-if="!collapsed" class="brand-text">LiteERP</span>
+      </div>
+
+      <el-menu
+        :default-active="route.path"
+        :collapse="collapsed"
+        router
+        class="menu"
+        background-color="transparent"
+        text-color="#c7d2e4"
+        active-text-color="#ffffff"
+      >
+        <el-menu-item index="/dashboard">
+          <el-icon><DataBoard /></el-icon>
+          <template #title>经营看板</template>
+        </el-menu-item>
+
+        <el-sub-menu index="md">
+          <template #title>
+            <el-icon><Files /></el-icon>
+            <span>基础档案</span>
+          </template>
+          <el-menu-item index="/md/materials">物料档案</el-menu-item>
+          <el-menu-item index="/md/customers">客户档案</el-menu-item>
+          <el-menu-item index="/md/suppliers">供应商档案</el-menu-item>
+          <el-menu-item index="/md/warehouses">仓库档案</el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="pur">
+          <template #title>
+            <el-icon><ShoppingCart /></el-icon>
+            <span>采购管理</span>
+          </template>
+          <el-menu-item index="/pur/orders">采购订单</el-menu-item>
+          <el-menu-item index="/pur/receipts">采购入库</el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="sal">
+          <template #title>
+            <el-icon><Sell /></el-icon>
+            <span>销售管理</span>
+          </template>
+          <el-menu-item index="/sal/orders">销售订单</el-menu-item>
+          <el-menu-item index="/sal/shipments">销售出库</el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="inv">
+          <template #title>
+            <el-icon><Box /></el-icon>
+            <span>库存管理</span>
+          </template>
+          <el-menu-item index="/inv/stocks">库存余额</el-menu-item>
+          <el-menu-item index="/inv/txns">出入库流水</el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="fin">
+          <template #title>
+            <el-icon><Wallet /></el-icon>
+            <span>往来账</span>
+          </template>
+          <el-menu-item index="/fin/arap">应收应付</el-menu-item>
+          <el-menu-item index="/fin/settlements">收付款单</el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="sys" v-if="userStore.isAdmin">
+          <template #title>
+            <el-icon><Setting /></el-icon>
+            <span>系统设置</span>
+          </template>
+          <el-menu-item index="/system/users">用户管理</el-menu-item>
+        </el-sub-menu>
+      </el-menu>
+    </el-aside>
+
+    <el-container>
+      <el-header class="header">
+        <el-icon class="collapse-btn" @click="collapsed = !collapsed">
+          <component :is="collapsed ? 'Expand' : 'Fold'" />
+        </el-icon>
+        <span class="title">{{ route.meta.title }}</span>
+        <div class="spacer"></div>
+        <el-tag size="small" type="info" effect="plain">{{ userStore.user?.tenantName }}</el-tag>
+        <el-dropdown @command="onCommand">
+          <span class="user">
+            {{ userStore.user?.realName || userStore.user?.username }}
+            <el-icon><ArrowDown /></el-icon>
+          </span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </el-header>
+
+      <el-main class="main">
+        <router-view v-slot="{ Component }">
+          <keep-alive :max="6">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useUserStore } from '../stores/user'
+
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+const collapsed = ref(false)
+
+onMounted(() => userStore.refresh())
+
+function onCommand(cmd) {
+  if (cmd === 'logout') {
+    userStore.logout()
+    router.replace('/login')
+  }
+}
+</script>
+
+<style scoped>
+.layout {
+  height: 100vh;
+}
+
+.aside {
+  background: #17233d;
+  transition: width 0.2s;
+  overflow-x: hidden;
+}
+
+.brand {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  color: #fff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.brand.mini {
+  justify-content: center;
+  padding: 0;
+}
+
+.logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--lite-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.brand-text {
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.menu {
+  border-right: none;
+}
+
+.menu :deep(.el-menu-item.is-active) {
+  background: var(--lite-primary) !important;
+  margin: 2px 8px;
+  border-radius: 6px;
+}
+
+.menu :deep(.el-menu-item),
+.menu :deep(.el-sub-menu__title) {
+  height: 44px;
+  line-height: 44px;
+}
+
+.header {
+  height: 56px;
+  background: #fff;
+  border-bottom: 1px solid var(--lite-border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+}
+
+.collapse-btn {
+  cursor: pointer;
+  font-size: 18px;
+  color: #5b6474;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.user {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #1f2937;
+}
+
+.main {
+  padding: 0;
+  overflow-y: auto;
+  background: var(--lite-bg);
+}
+</style>

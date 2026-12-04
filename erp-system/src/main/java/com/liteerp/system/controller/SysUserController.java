@@ -1,0 +1,65 @@
+package com.liteerp.system.controller;
+
+import com.liteerp.common.api.PageQuery;
+import com.liteerp.common.api.PageResult;
+import com.liteerp.common.api.Result;
+import com.liteerp.framework.audit.AuditLog;
+import com.liteerp.system.dto.UserSaveRequest;
+import com.liteerp.system.dto.UserVO;
+import com.liteerp.system.service.SysUserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@Tag(name = "02-用户管理")
+@RestController
+@RequestMapping("/api/system/users")
+@RequiredArgsConstructor
+public class SysUserController {
+
+    private final SysUserService userService;
+
+    @Operation(summary = "用户分页")
+    @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public Result<PageResult<UserVO>> page(PageQuery query) {
+        return Result.ok(userService.pageUsers(query));
+    }
+
+    @Operation(summary = "新增或修改用户")
+    @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(module = "系统", action = "保存用户")
+    public Result<Long> save(@Valid @RequestBody UserSaveRequest request) {
+        return Result.ok(userService.saveUser(request));
+    }
+
+    @Operation(summary = "删除用户")
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(module = "系统", action = "删除用户")
+    public Result<Void> delete(@PathVariable Long id) {
+        userService.deleteUser(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "重置密码")
+    @PostMapping("/{id}/reset-password")
+    @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(module = "系统", action = "重置密码")
+    public Result<Void> resetPassword(@PathVariable Long id,
+                                      @RequestParam(required = false) String password) {
+        userService.resetPassword(id, password);
+        return Result.ok();
+    }
+}

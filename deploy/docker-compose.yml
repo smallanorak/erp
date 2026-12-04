@@ -1,0 +1,75 @@
+# LiteERP 单机部署编排：MySQL + 后端 + 前端
+# 用法：cd deploy && docker compose up -d
+# 前置：把 erp-web/dist 打包产物放到 deploy/web/ 下（见 README「Docker 部署」）
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: liteerp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+      MYSQL_DATABASE: liteerp
+      MYSQL_USER: liteerp
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-liteerp123}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=+08:00
+      - --max_connections=200
+      - --innodb_buffer_pool_size=256M
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123456}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [liteerp]
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: liteerp/server:1.0.0
+    container_name: liteerp-server
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: liteerp
+      DB_USER: liteerp
+      DB_PASSWORD: ${MYSQL_PASSWORD:-liteerp123}
+      DB_POOL_SIZE: "20"
+      LITEERP_JWT_SECRET: ${JWT_SECRET:-please-change-this-to-a-long-random-secret-in-production}
+      LITEERP_ADMIN_PASSWORD: ${LITEERP_ADMIN_PASSWORD:-admin123}
+      SERVER_PORT: "8080"
+      JAVA_OPTS: "-Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    networks: [liteerp]
+
+  web:
+    image: nginx:1.27-alpine
+    container_name: liteerp-web
+    restart: unless-stopped
+    depends_on: [server]
+    ports:
+      - "${WEB_PORT:-80}:80"
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [liteerp]
+
+volumes:
+  mysql-data:
+
+networks:
+  liteerp:
+    driver: bridge

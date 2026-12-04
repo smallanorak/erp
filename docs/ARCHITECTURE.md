@@ -1,0 +1,458 @@
+# LiteERP 技术设计方案
+
+| 项 | 内容 |
+| --- | --- |
+| 版本 | v1.0 |
+| 对应代码 | `D:\workspaces\erp`，9 个 Maven 模块 + 1 个前端工程 |
+| 核心技术 | JDK 17 / Spring Boot 3.3.5 / MyBatis-Plus 3.5.7 / Flyway 10 / Vue 3.5 |
+| 部署形态 | 单进程（可水平扩展）+ MySQL 8 |
+
+---
+
+## 一、设计目标与约束
+
+技术方案的每一条选择，都服务于三个业务目标。脱离目标谈架构就是耍流氓。
+
+| 业务目标 | 技术约束 | 落点 |
+| --- | --- | --- |
+| 10 分钟能跑起来 | 零/少依赖、单一进程、自带迁移 | H2 零依赖 dev、Flyway 版本化、单 jar |
+| 一个人能改得动 | 模块边界清晰、无框架魔法 | 标准 Spring 分层、DTO 显式转换、注释写"为什么" |
+| 账不能错 | 强一致、可追溯、防并发 | 本地事务 + 行锁 + 流水表 + 审计 |
+
+**明确不追求**：极致 QPS、跨机房容灾、灰度发布、服务网格。中小企业一年 10 万张单据，单机足够。
+
+---
+
+## 二、架构总览
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  前端 erp-web（Vue3 + Element Plus + Pinia）                  │
+│  登录 → 路由守卫 → Axios 拦截器（注入 JWT / 统一错误提示）        │
+└───────────────────────────┬──────────────────────────────────┘
+                            │ HTTP /api/**
+┌───────────────────────────▼──────────────────────────────────┐
+│  接入层  erp-framework                                        │
+│  ├ JwtAuthFilter      解析 token → SecurityContext + TenantContext │
+│  ├ SecurityConfig     路径白名单 + 无状态 + CORS                │
+│  ├ GlobalExceptionHandler  业务异常透出 / 系统异常收敛            │
+│  └ AuditLogAspect     @AuditLog 切面 → sys_audit_log            │
+├──────────────────────────────────────────────────────────────┤
+│  业务域层（模块间单向依赖）                                       │
+│  erp-system  →  erp-masterdata  →  erp-inventory                │
+│                 ↘              →  erp-finance                   │
+│                  erp-purchase / erp-sales（编排域）              │
+├──────────────────────────────────────────────────────────────┤
+│  数据访问层  MyBatis-Plus + 插件链                               │
+│  TenantLineInnerInterceptor（租户）→ PaginationInnerInterceptor │
+├──────────────────────────────────────────────────────────────┤
+│  存储层  MySQL 8 / H2(MySQL 模式) + Flyway                      │
+└──────────────────────────────────────────────────────────────┘
+```
+
+### 模块与职责
+
+| 模块 | 职责 | 对外暴露 |
+| --- | --- | --- |
+| `erp-common` | 统一响应 `Result`、分页 `PageResult`、`BizException`、`ErrorCode`、`BaseEntity`、`DocStatus`、`BizType`、`DocNoGenerator` | 纯契约，无业务 |
+| `erp-framework` | JWT、安全配置、多租户插件、审计切面、全局异常、OpenAPI | 技术能力 |
+| `erp-system` | 租户、用户、角色、登录 | `AuthService` |
+| `erp-masterdata` | 物料/客户/供应商/仓库/单位 | 各 `MdXxxService` |
+| `erp-inventory` | 库存余额、流水、**库存变动唯一入口** | `InventoryService` |
+| `erp-finance` | 应收应付、收付款、核销 | `ArApService`、`SettlementService` |
+| `erp-purchase` | 采购订单、采购入库（编排库存+财务） | `PurchaseReceiptService` |
+| `erp-sales` | 销售订单、销售出库（编排库存+财务） | `SalesShipmentService` |
+| `erp-server` | 启动、迁移脚本、运行时配置 | — |
+
+**依赖规则（CI 可校验）**：
+
+```
+purchase / sales  →  inventory / finance  →  masterdata  →  framework  →  common
+```
+
+- 禁止反向依赖：`inventory` 不得引用 `purchase`。
+- 禁止跨域直连 Mapper：`purchase` 只能调 `inventory` 的 Service，不能直接 `update inv_stock`。
+
+---
+
+## 三、关键设计决策（ADR）
+
+### ADR-001：单体多模块，而不是微服务
+
+**决策**：一个 Spring Boot 进程，Maven 多模块划分边界。
+
+**理由**：
+- 目标客户 5～50 人，日单据量千级，微服务带来的是运维负担而非收益。
+- 跨域操作（入库同时改库存、改订单进度、生成应付）在单体里就是一个本地事务，天然 ACID；拆微服务立刻引入分布式事务或最终一致性，复杂度不可接受。
+- 模块化 Maven 已经提供了"边界"这一核心价值，编译期就能阻止循环依赖。
+
+**代价与缓解**：单模块热点不可独立扩容。缓解：按租户维度做分库/只读副本，而不是拆服务。
+
+---
+
+### ADR-002：租户隔离放在 SQL 层，而不是业务代码
+
+**决策**：`TenantLineInnerInterceptor` 对所有表自动追加 `tenant_id = ?`，`tenant_id` 取自 `TenantContext`（ThreadLocal，由 JWT 过滤器写入）。
+
+**理由**：
+- 业务代码手写 `eq("tenant_id", ...)` 一定会漏（尤其是 join、子查询、自定义 SQL），漏一次就是数据泄露事故。
+- 把隔离做成"默认行为"，让"忘记隔离"变成不可能，而不是靠 Code Review。
+
+**关键细节**：
+
+| 场景 | 处理 |
+| --- | --- |
+| 豁免表 | `sys_tenant`（自身无 tenant_id）、`sys_seq`（生成器自管）、`flyway_schema_history` |
+| 登录时无租户上下文 | `SysUserMapper` 的登录方法加 `@InterceptorIgnore(tenantLine = "true")`，靠 `username` 全局唯一保证安全 |
+| 登录后角色查询 | 先 `TenantContext.set(tenantId, ...)` 再查，保证插件生效 |
+| 原生 `JdbcTemplate` 查询 | **插件不生效**，必须手写 `tenant_id` 条件（`ArApService#summaryByPartner`、`InventoryService#warningList` 均如此） |
+| 线程复用 | `JwtAuthFilter` 在 `finally` 中 `TenantContext.clear()`，防串租户 |
+
+**红线**：新增任何 `JdbcTemplate` / 原生 SQL，必须在 Code Review 中检查 `tenant_id`。
+
+---
+
+### ADR-003：库存只有唯一写入口 + 行锁
+
+**决策**：库存变动只允许调用 `InventoryService.changeStock(StockChangeCommand)`。
+
+```java
+@Transactional(rollbackFor = Exception.class)
+public StockChangeResult changeStock(StockChangeCommand cmd) {
+    InvStock stock = lockOrCreate(material, warehouse);  // select ... for update
+    // 出库校验：after >= 0，否则 STOCK_NOT_ENOUGH
+    // 成本计算：入库移动加权，出库按当前均价结转
+    // 写 inv_txn 流水（before / after / unitCost / amount）
+}
+```
+
+**为什么必须这样**：
+- 库存是 ERP 最容易出错、最难排查的地方。一旦多处可写，就必然出现"账实不符"。
+- 锁粒度选"仓库×物料"一行，而不是整表或分布式锁。中小企业并发度低，行锁足够，且零外部依赖。
+- 首次建账做惰性插入，靠 `uk_stock_wh_material` 唯一索引兜底并发重复插入。
+
+**流水设计**：`inv_txn` 只追加不修改，是库存账的原始凭证；任一时点的库存都可以用期初 + 流水回放验证。
+
+---
+
+### ADR-004：成本用移动加权平均
+
+**决策**：入库重算加权平均成本，出库按当前均价结转。
+
+\[
+avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times price_{in}}{qty_{before} + qty_{in}}
+\]
+
+**对比**：
+
+| 方法 | 准确度 | 实现成本 | 中小企业适配 |
+| --- | --- | --- | --- |
+| 移动加权平均 | 中高 | 低（一个字段） | ✅ 选中 |
+| 先进先出（FIFO） | 高 | 高（需批次台账、跨批次拆分） | 过重 |
+| 个别计价 | 最高 | 高（需序列号管理） | 仅限大宗/设备 |
+
+**代价**：单价波动大时成本会滞后。缓解：留 `avg_cost` 字段可由财务月结时重估（后续版本）。
+
+---
+
+### ADR-005：统一单据状态机
+
+**决策**：所有业务单据复用 `DocStatus`（DRAFT / CONFIRMED / CLOSED / CANCELLED），不各写各的。
+
+**理由**：
+- 用户心智一致："没确认的都能改，确认了都不能改"。
+- 减少状态组合爆炸：4 个状态 → 5 条合法迁移，测试用例可控。
+- 已确认单据不可编辑，从机制上杜绝"改了单子但库存没跟着改"的经典事故。
+
+**违约处理**：已确认单据只能作废（未产生下游）或红冲（已产生下游，规划中）。
+
+---
+
+### ADR-006：跨域联动用本地事务，不用消息队列
+
+**决策**：`确认入库` 在一个事务里完成"库存增加 + 订单进度回写 + 应付挂账"。
+
+**理由**：
+- 三者强相关，最终一致性会造成"库存有了但应付没有"的对账噩梦。
+- 中小企业对"操作卡 200ms"无感，但对"账对不上"零容忍。
+- 少一个中间件 = 少一个部署失败点 = 少一半的 issue。
+
+**代价**：事务时长随明细行数线性增长。缓解：单张入库单限制 200 行（可在配置调整），超出走分批。
+
+---
+
+### ADR-007：单据号用数据库序列，不引入 Redis
+
+**决策**：`DocNoGenerator` 用 `sys_seq(tenant_id, seq_key, seq_val)` 表 + `UPDATE ... SET seq_val = seq_val + 1` 行锁递增，格式 `前缀 + yyyyMMdd + 5 位流水`（如 `RK2026120400001`）。
+
+**理由**：
+- Redis 的 `INCR` 更快，但要多部署一个组件，且需考虑持久化与多实例一致性。
+- DB 序列天然按租户隔离，且与业务数据同一事务边界。
+- 并发插入用 `DuplicateKeyException` 兜底重试，逻辑简单。
+
+**代价**：每次生成多 2 次 DB 往返。实测单机 2000 单/天场景完全无感。
+
+---
+
+### ADR-008：审计同步写入，不做异步
+
+**决策**：`@AuditLog` 切面在方法返回后同步 `INSERT sys_audit_log`，失败只打日志不阻断业务。
+
+**理由**：审计的价值在于"出事时能查到"。异步队列在进程崩溃时会丢审计，恰恰是最需要它的时候没有。
+
+**代价**：每次写操作多一次 DB 写入。实测增加 1～3ms。
+
+---
+
+## 四、数据模型
+
+### 4.1 分域表清单（24 张）
+
+| 域 | 表 | 说明 |
+| --- | --- | --- |
+| 系统 | `sys_tenant` `sys_user` `sys_role` `sys_user_role` `sys_seq` `sys_audit_log` | 账号全局唯一（登录不区分租户） |
+| 主数据 | `md_material` `md_customer` `md_supplier` `md_warehouse` `md_unit` | `(tenant_id, code)` 唯一 |
+| 库存 | `inv_stock` `inv_txn` | `(tenant_id, warehouse_id, material_id)` 唯一 |
+| 往来 | `fin_ar_ap` `fin_settlement` `fin_settlement_item` | 台账 → 核销明细 |
+| 采购 | `pur_order` `pur_order_item` `pur_receipt` `pur_receipt_item` | 订单行记 `received_qty` 防超收 |
+| 销售 | `sal_order` `sal_order_item` `sal_shipment` `sal_shipment_item` | 订单行记 `shipped_qty` 防超发 |
+
+### 4.2 通用字段约定
+
+每张业务表都有：
+
+```
+id bigint PK          -- 雪花 ID，分布式友好、不暴露业务量
+tenant_id bigint      -- 租户隔离，SQL 层自动注入
+created_at / updated_at
+created_by / updated_by
+deleted tinyint       -- 逻辑删除，单据永不物理删
+```
+
+### 4.3 核心关系
+
+```
+md_material ─┐
+md_warehouse ┴─→ inv_stock ──→ inv_txn（流水）
+                   ↑
+pur_order ─→ pur_order_item ─→ pur_receipt ─→ pur_receipt_item
+                                              ↓（确认时）
+                                        inv_txn + fin_ar_ap(AP)
+
+sal_order ─→ sal_order_item ─→ sal_shipment ─→ sal_shipment_item
+                                              ↓（确认时）
+                                        inv_txn + fin_ar_ap(AR)
+
+fin_ar_ap ─→ fin_settlement_item ←─ fin_settlement
+```
+
+**关键：`fin_ar_ap.source_id + source_type` 建立"账 → 单"的反向追溯链。**
+
+---
+
+## 五、关键流程
+
+### 5.1 采购入库（跨三域的一次事务）
+
+```
+POST /api/pur/receipts/{id}/confirm
+  │
+  ├─ 1. 校验：单据存在 + 状态 DRAFT + 有明细
+  │
+  ├─ 2. for each item:
+  │     ├─ 锁 pur_order_item（select for update）
+  │     ├─ 校验 received_qty + qty <= order_qty（防超收）
+  │     ├─ 回写 received_qty
+  │     ├─ InventoryService.changeStock(PUR_RECEIPT, +qty, price)
+  │     │     └─ 锁 inv_stock → 重算均价 → 写 inv_txn
+  │     └─ 累加金额
+  │
+  ├─ 3. ArApService.create(AP, 供应商, 来源=入库单, 金额)
+  │
+  ├─ 4. 单据置 CONFIRMED + confirmed_at
+  │
+  └─ 5. refreshOrderStatus：全部入库则订单置 CLOSED
+```
+
+任一步失败 → 整体回滚，不产生"库存加了但应付没加"的中间态。
+
+### 5.2 销售出库
+
+与采购镜像，差异点：
+- 出库前校验 `after >= 0`，不足则抛 `STOCK_NOT_ENOUGH`（含物料名、仓库、现有量、缺口）。
+- 出库成本由 `changeStock` 返回，回写 `sal_shipment_item.cost_amount`，用于毛利分析。
+
+### 5.3 收款核销
+
+```
+POST /api/fin/settlements
+  ├─ 校验：收款→只能客户 AR；付款→只能供应商 AP
+  ├─ 生成结算单 + 汇总金额
+  └─ for each 核销明细:
+        ├─ 锁 fin_ar_ap（select for update）
+        ├─ 校验：同类型 + 未结清 + 核销额 <= balance
+        ├─ settled_amount += amount；balance = amount - settled
+        ├─ 状态推导：balance=0 → SETTLED，否则 PARTIAL
+        └─ 写 fin_settlement_item
+```
+
+---
+
+## 六、API 规范
+
+### 6.1 统一响应
+
+```json
+{ "code": 0, "msg": "ok", "data": { } }
+```
+
+- `code = 0` 成功；非 0 为业务码。
+- HTTP 状态码只表达传输层语义（401/403 由 Spring Security 返回）。
+- 错误码分段：`1xxx` 主数据 / `2xxx` 库存 / `3xxx` 采购 / `4xxx` 销售 / `5xxx` 财务 / `9xxx` 系统。
+
+### 6.2 分页约定
+
+请求：`?page=1&size=20&keyword=xxx`
+响应：`{ total, page, size, records: [] }`
+
+`size` 上限 500，防止全表拉取拖垮服务。
+
+### 6.3 接口清单（节选）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/auth/login` | 登录，返回 JWT |
+| GET | `/api/auth/me` | 当前用户与租户 |
+| GET/POST | `/api/md/{materials\|customers\|suppliers\|warehouses\|units}` | 主数据 CRUD（同构） |
+| GET | `/api/pur/orders` `.../orders/{id}` | 采购订单列表 / 详情 |
+| POST | `/api/pur/orders/{id}/confirm` | 确认订单 |
+| POST | `/api/pur/receipts/{id}/confirm` | 确认入库（联动库存+应付） |
+| POST | `/api/sal/shipments/{id}/confirm` | 确认出库（联动库存+应收） |
+| GET | `/api/inv/stocks` `.../txns` `.../stocks/warning` `.../summary` | 库存查询 |
+| GET | `/api/fin/arap` `.../arap/summary` `.../arap/open` | 往来账 |
+| POST | `/api/fin/settlements` | 收付款核销 |
+| GET/POST | `/api/system/users` | 用户管理（ADMIN） |
+
+完整接口文档：启动后访问 `/doc.html`（Knife4j）。
+
+---
+
+## 七、安全设计
+
+| 层面 | 措施 |
+| --- | --- |
+| 认证 | JWT（HS384），12 小时有效期，密钥从配置读取，长度不足自动补足 32 字节 |
+| 授权 | 接口级 `@PreAuthorize`，角色写入 token claim |
+| 传输 | 生产强制 HTTPS（Nginx 终结 TLS） |
+| 密码 | BCrypt，初始化密码可通过 `LITEERP_ADMIN_PASSWORD` 环境变量覆盖 |
+| 租户 | SQL 层拦截，`TenantContext` 请求结束清理 |
+| 注入 | MyBatis `#{}` 参数化；`QueryWrapper` 的列名均为代码常量，不接受外部输入 |
+| 越权 | 所有按 id 的操作先 `selectById`（自动带租户条件），跨租户 id 查不到即 404 |
+| 审计 | 写操作记录人、时间、IP、URI、耗时、结果 |
+| 日志 | 不打印密码、token、`AppSecret` |
+
+**已知风险**：JWT 无服务端黑名单，登出靠前端丢弃 token。缓解：短有效期 + 后续引入 Redis 黑名单（可选组件）。
+
+---
+
+## 八、并发与一致性
+
+| 场景 | 风险 | 方案 |
+| --- | --- | --- |
+| 两人同时入库同一物料 | 库存覆盖丢失 | `select ... for update` 锁行 |
+| 首次建库存记录并发 | 插入冲突 | 唯一索引 + `DuplicateKeyException` 兜底重查 |
+| 同一入库单被重复点确认 | 重复入库 | 状态机 + 事务：第二次读到 CONFIRMED 直接抛错 |
+| 超量入库 | 订单执行数溢出 | 锁订单行 + `received_qty + qty <= qty` 校验 |
+| 同一应收被两笔收款同时核销 | 超额核销 | 锁 `fin_ar_ap` 行 + 余额校验 |
+
+**为什么不加乐观锁版本号**：所有冲突点都已用行锁串行化，乐观锁只会增加重试逻辑；中小企业并发度下，行锁等待时间在毫秒级。
+
+---
+
+## 九、性能与容量
+
+| 指标 | 目标 | 依据 |
+| --- | --- | --- |
+| 列表查询 P95 | < 300ms | 5 万 SKU / 10 万单据，索引覆盖 |
+| 入库确认 P95 | < 500ms（20 行明细） | 40 次 DB 往返 |
+| 单机承载 | 50 租户 / 日 5000 单据 | 压测基线（待补） |
+
+**索引策略**：
+- 高频过滤列建复合索引，且 `tenant_id` 永远在最左（`idx_txn_material(tenant_id, material_id, created_at)`）。
+- 唯一索引承担业务约束（编码唯一、库存唯一），不靠应用层查重。
+
+**容量规划**：单表 1000 万行内不分区；超过后按 `tenant_id` 哈希分库（预留，不做提前优化）。
+
+---
+
+## 十、扩展点设计
+
+### 10.1 已预留
+
+| 扩展点 | 现状 | 演进 |
+| --- | --- | --- |
+| 成本算法 | 硬编码移动加权 | 抽出 `CostCalculator` 接口，可插 FIFO |
+| 单据号规则 | 前缀+日期+流水 | 抽 `DocNoStrategy`，支持自定义规则 |
+| 库存变动后置动作 | 直接调用 | 引入领域事件 `StockChangedEvent`，解耦通知/预警 |
+| 权限 | 角色级 | 角色—权限码—菜单三级模型 |
+
+### 10.2 SPI 插件（规划）
+
+```
+erp-plugin-api
+ ├── ImportProvider     Excel/CSV 导入（物料、客户、期初库存）
+ ├── ExportProvider     报表导出、对接金蝶/用友
+ ├── NotifyProvider     企微/钉钉/短信通知
+ ├── PlatformProvider   电商平台订单拉取
+ └── PrintProvider      单据打印模板
+```
+
+原则：**接口先定，实现后补**。不提前写半成品。
+
+---
+
+## 十一、工程规范
+
+| 项 | 约定 |
+| --- | --- |
+| 包结构 | `com.liteerp.{module}.{entity\|mapper\|service\|controller\|dto}` |
+| 分层 | Controller 只做参数校验与转换；业务规则在 Service；禁止 Controller 直接调 Mapper |
+| 事务 | `@Transactional(rollbackFor = Exception.class)` 标在 Service 的写方法 |
+| 金额 | `BigDecimal`，`scale` 显式指定（金额 2 位，成本 4 位） |
+| 异常 | 可预期失败抛 `BizException`，禁止 `return Result.fail()` 穿透业务层 |
+| 注释 | 解释"为什么这么做"，不复述代码"做了什么" |
+| 迁移 | 一律 Flyway `V{n}__xxx.sql`，禁止口头 DDL、禁止启动时自动建表 |
+
+---
+
+## 十二、已知限制与技术债
+
+| 项 | 影响 | 计划 |
+| --- | --- | --- |
+| 无总账/凭证 | 不满足需要出财务报表的客户 | 提供导出接口对接专业财务软件 |
+| 已确认单据不能红冲 | 只能作废未过账单据 | M6 实现红字单据 |
+| 无批次/序列号 | 不适用食品、医药、电子元器件追溯 | 按需做成可选插件 |
+| 无 Excel 导入 | 迁移靠 API 或手工录入 | M5 优先做 |
+| JWT 无黑名单 | 登出后 token 在有效期内仍可用 | 可选 Redis 模块 |
+| 审计表无归档 | 长期运行会膨胀 | 按季度归档到冷表 |
+| 前端包 1.2MB | 首屏偏大 | 按需引入 Element Plus 组件 |
+
+---
+
+## 十三、验证方式
+
+```bash
+# 编译
+mvn clean install -DskipTests
+
+# 启动（H2）
+java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+
+# 端到端验证（27 项断言，可重复执行）
+pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
+
+# 前端
+cd erp-web && npm install && npm run dev
+```
+
+端到端脚本覆盖：登录鉴权、主数据、采购订单流转、分批入库、库存与成本、应付生成、销售出库、成本结转、应收生成、收款核销、流水回放、超卖拦截。

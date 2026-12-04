@@ -1,0 +1,265 @@
+package com.liteerp.sales.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.liteerp.common.api.PageQuery;
+import com.liteerp.common.api.PageResult;
+import com.liteerp.common.enums.BizType;
+import com.liteerp.common.enums.DocStatus;
+import com.liteerp.common.exception.BizException;
+import com.liteerp.common.exception.ErrorCode;
+import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.finance.service.ArApService;
+import com.liteerp.inventory.dto.StockChangeCommand;
+import com.liteerp.inventory.dto.StockChangeResult;
+import com.liteerp.inventory.service.InventoryService;
+import com.liteerp.masterdata.entity.MdMaterial;
+import com.liteerp.masterdata.entity.MdWarehouse;
+import com.liteerp.masterdata.mapper.MdMaterialMapper;
+import com.liteerp.masterdata.mapper.MdWarehouseMapper;
+import com.liteerp.sales.dto.SalesShipmentDetail;
+import com.liteerp.sales.dto.SalesShipmentRequest;
+import com.liteerp.sales.entity.SalOrder;
+import com.liteerp.sales.entity.SalOrderItem;
+import com.liteerp.sales.entity.SalShipment;
+import com.liteerp.sales.entity.SalShipmentItem;
+import com.liteerp.sales.mapper.SalOrderItemMapper;
+import com.liteerp.sales.mapper.SalOrderMapper;
+import com.liteerp.sales.mapper.SalShipmentItemMapper;
+import com.liteerp.sales.mapper.SalShipmentMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 销售出库服务。确认出库 = 扣库存（结转成本）+ 回写订单 + 生成应收。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SalesShipmentService {
+
+    private final SalShipmentMapper shipmentMapper;
+    private final SalShipmentItemMapper shipmentItemMapper;
+    private final SalOrderMapper orderMapper;
+    private final SalOrderItemMapper orderItemMapper;
+    private final MdMaterialMapper materialMapper;
+    private final MdWarehouseMapper warehouseMapper;
+    private final InventoryService inventoryService;
+    private final ArApService arApService;
+    private final DocNoGenerator docNoGenerator;
+
+    public PageResult<SalShipment> page(PageQuery query, String status) {
+        QueryWrapper<SalShipment> wrapper = new QueryWrapper<>();
+        if (StringUtils.hasText(status)) {
+            wrapper.eq("status", status);
+        }
+        if (StringUtils.hasText(query.getKeyword())) {
+            String kw = query.getKeyword().trim();
+            wrapper.and(w -> w.like("doc_no", kw).or().like("customer_name", kw).or().like("order_no", kw));
+        }
+        wrapper.orderByDesc("shipment_date").orderByDesc("created_at");
+        return PageResult.of(shipmentMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
+    }
+
+    public SalesShipmentDetail detail(Long id) {
+        SalShipment shipment = shipmentMapper.selectById(id);
+        if (shipment == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "出库单不存在");
+        }
+        List<SalShipmentItem> items = shipmentItemMapper.selectList(
+                new QueryWrapper<SalShipmentItem>().eq("shipment_id", id).orderByAsc("id"));
+        return new SalesShipmentDetail(shipment, items);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long save(SalesShipmentRequest request) {
+        SalOrder order = orderMapper.selectById(request.getOrderId());
+        if (order == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "销售订单不存在");
+        }
+        if (!DocStatus.CONFIRMED.name().equals(order.getStatus())
+                && !DocStatus.CLOSED.name().equals(order.getStatus())) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "只有已确认的销售订单可以出库");
+        }
+        MdWarehouse warehouse = warehouseMapper.selectById(request.getWarehouseId());
+        if (warehouse == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "仓库不存在");
+        }
+
+        SalShipment shipment;
+        boolean isNew = request.getId() == null;
+        if (isNew) {
+            shipment = new SalShipment();
+            shipment.setDocNo(docNoGenerator.next("CK", null));
+            shipment.setStatus(DocStatus.DRAFT.name());
+        } else {
+            shipment = shipmentMapper.selectById(request.getId());
+            if (shipment == null || !DocStatus.DRAFT.name().equals(shipment.getStatus())) {
+                throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "出库单当前状态不允许修改");
+            }
+            shipmentItemMapper.delete(new QueryWrapper<SalShipmentItem>().eq("shipment_id", shipment.getId()));
+        }
+
+        shipment.setOrderId(order.getId());
+        shipment.setOrderNo(order.getDocNo());
+        shipment.setCustomerId(order.getCustomerId());
+        shipment.setCustomerName(order.getCustomerName());
+        shipment.setWarehouseId(warehouse.getId());
+        shipment.setWarehouseName(warehouse.getName());
+        shipment.setShipmentDate(request.getShipmentDate() == null ? LocalDate.now() : request.getShipmentDate());
+        shipment.setRemark(request.getRemark());
+
+        BigDecimal total = BigDecimal.ZERO;
+        List<SalShipmentItem> items = new java.util.ArrayList<>();
+        for (SalesShipmentRequest.Item row : request.getItems()) {
+            if (row.getQty() == null || row.getQty().signum() <= 0) {
+                throw BizException.of(ErrorCode.PARAM_ERROR, "出库数量必须大于 0");
+            }
+            MdMaterial material = materialMapper.selectById(row.getMaterialId());
+            if (material == null) {
+                throw BizException.of(ErrorCode.NOT_FOUND, "物料不存在");
+            }
+            SalShipmentItem item = new SalShipmentItem();
+            item.setShipmentId(shipment.getId());
+            item.setOrderItemId(row.getOrderItemId());
+            item.setMaterialId(material.getId());
+            item.setMaterialCode(material.getCode());
+            item.setMaterialName(material.getName());
+            item.setUnitName(material.getUnitName());
+            item.setQty(row.getQty());
+            item.setPrice(row.getPrice());
+            item.setAmount(row.getQty().multiply(row.getPrice()).setScale(2, RoundingMode.HALF_UP));
+            items.add(item);
+            total = total.add(item.getAmount());
+        }
+        shipment.setTotalAmount(total);
+
+        if (isNew) {
+            shipmentMapper.insert(shipment);
+        } else {
+            shipmentMapper.updateById(shipment);
+        }
+        for (SalShipmentItem item : items) {
+            item.setShipmentId(shipment.getId());
+            shipmentItemMapper.insert(item);
+        }
+        return shipment.getId();
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void confirm(Long id) {
+        SalShipment shipment = shipmentMapper.selectById(id);
+        if (shipment == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "出库单不存在");
+        }
+        if (!DocStatus.DRAFT.name().equals(shipment.getStatus())) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "只有草稿状态可确认出库");
+        }
+        List<SalShipmentItem> items = shipmentItemMapper.selectList(
+                new QueryWrapper<SalShipmentItem>().eq("shipment_id", id));
+        if (items.isEmpty()) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "出库单没有明细");
+        }
+
+        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal totalCost = BigDecimal.ZERO;
+        for (SalShipmentItem item : items) {
+            if (item.getOrderItemId() != null) {
+                SalOrderItem orderItem = orderItemMapper.selectForUpdate(item.getOrderItemId());
+                if (orderItem != null) {
+                    BigDecimal shipped = orderItem.getShippedQty() == null
+                            ? BigDecimal.ZERO : orderItem.getShippedQty();
+                    BigDecimal canShip = orderItem.getQty().subtract(shipped);
+                    if (item.getQty().compareTo(canShip) > 0) {
+                        throw BizException.of(ErrorCode.SAL_SHIPMENT_QTY_EXCEED,
+                                String.format("%s 可出库数量仅剩 %s", orderItem.getMaterialName(),
+                                        canShip.stripTrailingZeros().toPlainString()));
+                    }
+                    orderItem.setShippedQty(shipped.add(item.getQty()));
+                    orderItemMapper.updateById(orderItem);
+                }
+            }
+
+            StockChangeResult result = inventoryService.changeStock(StockChangeCommand.builder()
+                    .bizType(BizType.SAL_SHIPMENT)
+                    .docNo(shipment.getDocNo())
+                    .warehouseId(shipment.getWarehouseId())
+                    .materialId(item.getMaterialId())
+                    .qty(item.getQty())
+                    .refType("SAL_SHIPMENT")
+                    .refId(shipment.getId())
+                    .build());
+            item.setCostAmount(result.getAmount());
+            shipmentItemMapper.updateById(item);
+
+            total = total.add(item.getAmount());
+            totalCost = totalCost.add(result.getAmount());
+        }
+
+        arApService.create("AR", "CUSTOMER", shipment.getCustomerId(), shipment.getCustomerName(),
+                "SAL_SHIPMENT", shipment.getId(), shipment.getDocNo(), total, shipment.getShipmentDate(),
+                "销售出库自动挂账");
+
+        shipment.setTotalAmount(total);
+        shipment.setCostAmount(totalCost);
+        shipment.setStatus(DocStatus.CONFIRMED.name());
+        shipment.setConfirmedAt(LocalDateTime.now());
+        shipmentMapper.updateById(shipment);
+
+        refreshOrderStatus(shipment.getOrderId());
+        log.info("销售出库完成 docNo={} 销售额={} 成本={}", shipment.getDocNo(), total, totalCost);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void cancel(Long id) {
+        SalShipment shipment = shipmentMapper.selectById(id);
+        if (shipment == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "出库单不存在");
+        }
+        if (!DocStatus.DRAFT.name().equals(shipment.getStatus())) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID,
+                    "已确认的出库单需先做红字回冲，不能直接作废");
+        }
+        shipment.setStatus(DocStatus.CANCELLED.name());
+        shipmentMapper.updateById(shipment);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long id) {
+        SalShipment shipment = shipmentMapper.selectById(id);
+        if (shipment == null) {
+            return;
+        }
+        if (!DocStatus.DRAFT.name().equals(shipment.getStatus())) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "只有草稿可以删除");
+        }
+        shipmentItemMapper.delete(new QueryWrapper<SalShipmentItem>().eq("shipment_id", id));
+        shipmentMapper.deleteById(id);
+    }
+
+    private void refreshOrderStatus(Long orderId) {
+        if (orderId == null) {
+            return;
+        }
+        SalOrder order = orderMapper.selectById(orderId);
+        if (order == null || !DocStatus.CONFIRMED.name().equals(order.getStatus())) {
+            return;
+        }
+        BigDecimal totalQty = orderItemMapper.sumQty(orderId);
+        BigDecimal shipped = orderItemMapper.sumShippedQty(orderId);
+        if (totalQty != null && shipped != null && totalQty.signum() > 0
+                && shipped.compareTo(totalQty) >= 0) {
+            order.setStatus(DocStatus.CLOSED.name());
+            orderMapper.updateById(order);
+        }
+    }
+}

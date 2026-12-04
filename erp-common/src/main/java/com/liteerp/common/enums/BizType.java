@@ -1,0 +1,31 @@
+package com.liteerp.common.enums;
+
+/**
+ * 库存变动业务类型。所有库存变动必须携带来源单据与业务类型，禁止裸改库存。
+ */
+public enum BizType {
+
+    PUR_RECEIPT("采购入库", 1),
+    SAL_SHIPMENT("销售出库", -1),
+    STOCK_TRANSFER_OUT("调拨出库", -1),
+    STOCK_TRANSFER_IN("调拨入库", 1),
+    STOCK_ADJUST("库存调整", 0),
+    STOCK_INIT("期初建账", 1);
+
+    private final String label;
+    /** 方向：1 入 / -1 出 / 0 双向 */
+    private final int direction;
+
+    BizType(String label, int direction) {
+        this.label = label;
+        this.direction = direction;
+    }
+
+    public String getLabel() {
+        return label;
+    }
+
+    public int getDirection() {
+        return direction;
+    }
+}

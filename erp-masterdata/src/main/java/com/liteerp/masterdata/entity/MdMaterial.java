@@ -1,0 +1,55 @@
+package com.liteerp.masterdata.entity;
+
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.liteerp.common.model.BaseEntity;
+import com.liteerp.masterdata.support.CodedEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+import java.math.BigDecimal;
+
+@Data
+@EqualsAndHashCode(callSuper = true)
+@TableName("md_material")
+@Schema(description = "物料")
+public class MdMaterial extends BaseEntity implements CodedEntity {
+
+    @NotBlank(message = "物料编码不能为空")
+    @Schema(description = "物料编码")
+    private String code;
+
+    @NotBlank(message = "物料名称不能为空")
+    @Schema(description = "物料名称")
+    private String name;
+
+    @Schema(description = "规格型号")
+    private String spec;
+
+    @Schema(description = "分类")
+    private String category;
+
+    @Schema(description = "计量单位 ID")
+    private Long unitId;
+
+    @Schema(description = "计量单位名称，冗余存储便于单据展示")
+    private String unitName;
+
+    @Schema(description = "条码")
+    private String barcode;
+
+    @Schema(description = "参考采购价")
+    private BigDecimal purchasePrice;
+
+    @Schema(description = "参考销售价")
+    private BigDecimal salePrice;
+
+    @Schema(description = "安全库存")
+    private BigDecimal safetyStock;
+
+    @Schema(description = "1 启用 / 0 停用")
+    private Integer status;
+
+    private String remark;
+}

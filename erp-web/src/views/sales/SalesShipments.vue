@@ -1,0 +1,120 @@
+<template>
+  <div class="page">
+    <div class="page-toolbar">
+      <el-input v-model="query.keyword" placeholder="单号 / 客户 / 订单号" clearable style="width: 240px"
+        @keyup.enter="reload" @clear="reload" />
+      <el-button @click="reload">查询</el-button>
+      <div class="spacer"></div>
+      <span class="muted">确认出库后按移动加权平均结转成本，并自动生成应收</span>
+    </div>
+
+    <div class="card">
+      <el-table :data="rows" v-loading="loading" stripe border>
+        <el-table-column prop="docNo" label="出库单号" width="180" />
+        <el-table-column prop="orderNo" label="来源订单" width="180" />
+        <el-table-column prop="customerName" label="客户" min-width="170" show-overflow-tooltip />
+        <el-table-column prop="warehouseName" label="仓库" width="110" />
+        <el-table-column prop="shipmentDate" label="出库日期" width="120" />
+        <el-table-column prop="totalAmount" label="销售额" width="120" align="right">
+          <template #default="{ row }">{{ money(row.totalAmount) }}</template>
+        </el-table-column>
+        <el-table-column prop="costAmount" label="成本" width="120" align="right">
+          <template #default="{ row }">{{ money(row.costAmount) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="200" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="confirm(row)">确认出库</el-button>
+            <el-button v-if="row.status === 'DRAFT'" link type="danger" @click="cancel(row)">作废</el-button>
+            <el-button link type="info" @click="openDetail(row)">明细</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
+        :current-page="query.page" :page-size="query.size"
+        @current-change="(p) => { query.page = p; load() }" />
+    </div>
+
+    <el-dialog v-model="detailVisible" title="出库单明细" width="760px">
+      <el-table :data="detail?.items || []" border size="small">
+        <el-table-column prop="materialCode" label="编码" width="110" />
+        <el-table-column prop="materialName" label="物料" min-width="170" />
+        <el-table-column prop="qty" label="数量" width="110" align="right" />
+        <el-table-column prop="price" label="售价" width="110" align="right" />
+        <el-table-column prop="amount" label="销售额" width="120" align="right" />
+        <el-table-column prop="costAmount" label="成本" width="110" align="right" />
+      </el-table>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { salesApi } from '../../api'
+
+const rows = ref([])
+const total = ref(0)
+const loading = ref(false)
+const query = reactive({ page: 1, size: 20, keyword: '' })
+const detail = ref(null)
+const detailVisible = ref(false)
+
+function money(v) {
+  return Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+function statusText(s) {
+  return { DRAFT: '草稿', CONFIRMED: '已出库', CANCELLED: '已作废' }[s] || s
+}
+function statusType(s) {
+  return { DRAFT: 'info', CONFIRMED: 'success', CANCELLED: 'danger' }[s] || ''
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const data = await salesApi.shipments({ ...query })
+    rows.value = data.records
+    total.value = data.total
+  } finally {
+    loading.value = false
+  }
+}
+
+function reload() {
+  query.page = 1
+  load()
+}
+
+async function confirm(row) {
+  await salesApi.confirmShipment(row.id)
+  ElMessage.success('出库完成')
+  load()
+}
+
+async function cancel(row) {
+  await salesApi.cancelShipment(row.id)
+  ElMessage.success('已作废')
+  load()
+}
+
+async function openDetail(row) {
+  detail.value = await salesApi.shipmentDetail(row.id)
+  detailVisible.value = true
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.pager {
+  margin-top: 14px;
+  justify-content: flex-end;
+  display: flex;
+}
+</style>

@@ -1,0 +1,230 @@
+# 贡献指南
+
+欢迎贡献。这个项目能活下来，靠的是"有人真的在用并且愿意改"。下面说清楚规则，让贡献者不用猜。
+
+---
+
+## 一、先看这里：五条不可违反的红线
+
+改动前先确认不碰这五条。碰了会被要求返工，无论功能多好。
+
+| # | 红线 | 原因 |
+| --- | --- | --- |
+| 1 | 库存变动只能走 `InventoryService.changeStock()` | 一旦出现第二个写入口，账实不符将无法排查 |
+| 2 | 租户隔离不得绕过。新增 `JdbcTemplate`/原生 SQL 必须手写 `tenant_id` | 漏一次就是跨租户数据泄露 |
+| 3 | 已确认（CONFIRMED）单据不得允许编辑 | 改了单子库存不跟着改，是 ERP 最经典的事故 |
+| 4 | 金额与成本一律 `BigDecimal`，禁止 `double`/`float` | 浮点误差在财务上是不可接受的 |
+| 5 | 表结构变更只能新增 Flyway 脚本，不得修改已发布的 `V*.sql` | 修改会导致老库升级 checksum 失败 |
+
+---
+
+## 二、开发环境
+
+```bash
+git clone <repo-url> && cd erp
+mvn clean install -DskipTests          # 后端 9 个模块
+java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+
+cd erp-web
+npm install --registry=https://registry.npmmirror.com
+npm run dev                            # http://localhost:5173
+```
+
+`dev` profile 用 H2 内存库，重启即重置，可以随便造数据。默认账号 `admin / admin123`。
+
+---
+
+## 三、代码规范
+
+### 3.1 分层与依赖
+
+```
+Controller  →  Service  →  Mapper  →  DB
+```
+
+- Controller 只做参数校验和 DTO 转换，**不写业务判断**。
+- Controller 不得直接调 Mapper。
+- 跨模块只能调对方 Service，不得调对方 Mapper，更不得直接操作对方表。
+- 模块依赖必须单向（`purchase/sales → inventory/finance → masterdata → framework → common`），反向依赖会被 Maven 循环检测拦住。
+
+### 3.2 命名与包结构
+
+```
+com.liteerp.{module}
+  ├── controller/     XxxController
+  ├── service/        XxxService（接口与实现可合一，不强行拆）
+  ├── mapper/         XxxMapper
+  ├── entity/         Xxx（对应表）
+  └── dto/            XxxRequest / XxxVO / XxxDetail
+```
+
+- 表名：`{域前缀}_{业务名}`，域前缀 `sys/md/inv/fin/pur/sal`。
+- 字段：`snake_case`，Java 侧 `camelCase`，由 MyBatis-Plus 自动映射。
+- 布尔字段用 `is_xxx` 或明确的动词，不用 `flag`。
+
+### 3.3 事务与异常
+
+```java
+@Transactional(rollbackFor = Exception.class)
+public void someWrite() {
+    // 可预期的业务失败抛 BizException + ErrorCode
+    if (stock < qty) throw new BizException(ErrorCode.STOCK_NOT_ENOUGH, "...");
+}
+```
+
+- 写方法必须标 `rollbackFor = Exception.class`（默认只回滚 RuntimeException）。
+- 业务失败抛 `BizException`，**不要**在 Service 里 `return Result.fail()` 把错误当返回值穿透。
+- 异常信息要能定位：带上物料名、仓库、现有量、请求量，而不是"库存不足"四个字。
+- 新增错误码前先查 `ErrorCode`，按段位分配（1xxx 主数据 / 2xxx 库存 / 3xxx 采购 / 4xxx 销售 / 5xxx 财务 / 9xxx 系统）。
+
+### 3.4 注释
+
+只写"为什么"，不写"做了什么"。
+
+```java
+// 好：解释决策
+// 用行锁而不是乐观锁：并发度低，重试逻辑比锁等待更复杂且更难排查
+
+// 差：复述代码
+// 查询库存
+InvStock stock = stockMapper.selectById(id);
+```
+
+复杂 SQL、算法（如加权平均）、状态机迁移，必须有注释说明依据。
+
+### 3.5 数据库变更
+
+新增迁移脚本：`erp-server/src/main/resources/db/migration/V{n}__{描述}.sql`
+
+```sql
+-- V3__add_material_barcode.sql
+ALTER TABLE md_material ADD COLUMN barcode VARCHAR(64) NULL COMMENT '条码';
+CREATE INDEX idx_material_barcode ON md_material(tenant_id, barcode);
+```
+
+要求：
+- 版本号连续递增，不跳号、不复用。
+- 每个脚本可重复执行不会爆炸的写法优先（`IF NOT EXISTS`），但不强制。
+- 新表必须带 `tenant_id`、`created_at`、`updated_at`、`created_by`、`updated_by`、`deleted`。
+- 迁移脚本里**不写业务数据**（演示数据除外，且只在 `V2` 里）。
+
+---
+
+## 四、提交规范
+
+采用 Conventional Commits：
+
+```
+<type>(<scope>): <subject>
+
+[optional body]
+```
+
+| type | 用途 |
+| --- | --- |
+| `feat` | 新功能 |
+| `fix` | 缺陷修复 |
+| `refactor` | 重构（不改行为） |
+| `perf` | 性能优化 |
+| `docs` | 文档 |
+| `test` | 测试 |
+| `chore` | 构建、依赖、配置 |
+
+示例：
+
+```
+feat(purchase): 支持采购单分批入库并防超收
+fix(inventory): 修正并发首次建账时的重复插入
+docs(deploy): 补充 MySQL 8 时区配置说明
+```
+
+`scope` 用模块名：`common/framework/system/masterdata/inventory/finance/purchase/sales/server/web/docs`。
+
+**一个提交只做一件事。** 把"改功能"和"调格式"混在一起，Review 会直接打回。
+
+---
+
+## 五、测试要求
+
+| 改动类型 | 要求 |
+| --- | --- |
+| 新增接口 | 提供可 curl 的请求示例，并跑通 `scripts/smoke-test.ps1` |
+| 修改库存/财务逻辑 | 必须说明并发场景与失败回滚行为 |
+| 修改表结构 | 提供迁移脚本 + 说明对存量数据的影响 |
+| 纯前端改动 | 截图或录屏，说明操作路径 |
+
+提交前本地执行：
+
+```bash
+mvn clean install -DskipTests          # 必须 BUILD SUCCESS
+pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080   # 必须 0 FAIL
+cd erp-web && npm run build            # 必须成功
+```
+
+冒烟脚本当前 27 项断言，任何一项 FAIL 都不允许提交。脚本可重复执行（断言基于库存增量），不需要先清库。
+
+---
+
+## 六、Issue 与 PR
+
+### 提 Issue
+
+用对应模板，写清三件事：
+
+1. **复现步骤**（1、2、3，能照着做出来）
+2. **期望行为 vs 实际行为**
+3. **环境**（版本、JDK、数据库、部署方式）
+
+Bug 请附日志片段（脱敏）。功能请求请说明"你现在用什么办法绕过去"，这决定优先级。
+
+### 提 PR
+
+- 一个 PR 只解决一个 Issue，标题写 `fix: #123 xxx`。
+- 描述里写：改了什么、为什么这么改、怎么验证的。
+- 有 UI 改动附截图，有接口改动附请求示例。
+- 会自动跑构建，CI 红了自己先修，不要等维护者点。
+- 允许维护者直接在你的分支上追加小改动（省一轮往返）。
+
+### 评审原则
+
+- 正确性 > 可读性 > 性能 > 风格。
+- 不要求"完美架构"，但要求"下一个改这里的人能看懂"。
+- 讨论技术，不讨论人。被拒的 PR 通常是范围问题，不是能力问题。
+
+---
+
+## 七、贡献者权益
+
+- 每个版本 Release Notes 中列出贡献者。
+- 显著贡献者可获得仓库写权限。
+- 商业项目（实施、定制）优先与合作过的贡献者分配。
+- 贡献即视为同意以 MIT 协议发布。
+
+---
+
+## 八、路线图与优先级
+
+需求来源三处：Issue 点赞数、真实用户反馈、维护者判断。
+
+进入 Roadmap 的门槛：**至少 3 个独立用户提出，或维护者确认属于核心闭环缺口。**
+
+当前优先级（从高到低）：
+
+1. Excel 批量导入（物料/客户/供应商/期初库存）——迁移成本是最大流失点
+2. 已确认单据红冲
+3. 权限码模型（角色 → 权限 → 菜单）
+4. 单据打印模板
+5. 插件 SPI（电商对接、发票、通知）
+
+**明确不做**：生产制造（BOM/工单）、总账凭证体系、原生移动 App、内建工作流引擎。提出这些会被引导到插件方向。
+
+---
+
+## 九、行为准则
+
+- 对事不对人。技术争论可以尖锐，但不能人身攻击。
+- 不欢迎"这个项目没意义"式的评论；有具体问题就具体说。
+- 不推销商业产品。
+- 保护用户数据：Issue/PR 里的真实客户名、金额、手机号请打码。
+
+违反者先提醒，再警告，屡次则封禁。

@@ -1,0 +1,90 @@
+:root {
+  --lite-primary: #1f6feb;
+  --lite-bg: #f4f6fa;
+  --lite-border: #e4e8f0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  background: var(--lite-bg);
+  color: #1f2937;
+}
+
+.page {
+  padding: 16px;
+}
+
+.page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.page-toolbar .spacer {
+  flex: 1;
+}
+
+.card {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid var(--lite-border);
+  padding: 16px;
+}
+
+.muted {
+  color: #8b95a5;
+  font-size: 12px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.stat-card {
+  background: #fff;
+  border: 1px solid var(--lite-border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.stat-card .label {
+  font-size: 13px;
+  color: #8b95a5;
+}
+
+.stat-card .value {
+  font-size: 24px;
+  font-weight: 600;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card.warn .value {
+  color: #e6533c;
+}
+
+.amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.status-tag {
+  font-size: 12px;
+}
+
+.el-table .cell {
+  font-variant-numeric: tabular-nums;
+}
