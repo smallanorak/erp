@@ -119,6 +119,7 @@ erp/
 - [技术设计方案](docs/ARCHITECTURE.md) —— 模块划分、核心决策、并发与一致性、扩展点
 - [部署指南](docs/DEPLOY.md) —— 本地、单机、Docker、生产注意事项
 - [贡献指南](docs/CONTRIBUTING.md) —— 开发规范、提交约束、代码红线
+- [更新日志](CHANGELOG.md) —— 每个版本做了什么、修了什么、升级要注意什么
 
 ---
 

@@ -25,6 +25,7 @@
 - [ ] `pwsh ./scripts/smoke-test.ps1` 34 项全 PASS（改了业务逻辑必须跑）
 - [ ] 改了前端：`npm run build` 通过
 - [ ] 改了表结构：走 Flyway `V{n}__xxx.sql`，且是只增不改
+- [ ] 有使用者可感知的变化：已登记到 `CHANGELOG.md` 的 `Unreleased` 段落
 
 ## 数据库/接口变更
 

@@ -163,6 +163,23 @@ cd erp-web && npm run build            # 必须成功
 
 冒烟脚本当前 34 项断言，任何一项 FAIL 都不允许提交。脚本可重复执行（断言基于库存增量），不需要先清库。
 
+### 更新日志约定
+
+任何让**使用者能感知到变化**的 PR（新功能、行为调整、修复、配置项增删），都要在 `CHANGELOG.md` 的 `## [Unreleased]` 段落登记一条。纯重构、纯内部测试补充不必登记。
+
+写的时候站在用户视角：不写「重构 ArApService」，写「红冲时不再允许已核销的往来账通过」。
+
+### 发版检查清单
+
+1. `CHANGELOG.md`：把 `Unreleased` 整段迁到新的版本标题下，标题带日期，同时清空 `Unreleased`
+2. 版本号：根 `pom.xml` 的 `<version>` 与要打的 tag 一致（`1.0.0` ↔ `v1.0.0`）
+3. 冒烟 34 项全 PASS，前端 `npm run build` 通过
+4. `mvn clean install -DskipTests` 出包，确认 `erp-server/target/lite-erp.jar` 可独立启动
+5. `git tag -a vX.Y.Z -m "..."` 并 `git push origin vX.Y.Z`
+6. GitHub Release 写明「新增 / 变更 / 修复 / 已知限制 / 升级说明」，附上 jar
+
+**发版必须回答的一个问题：老用户升级会不会出问题？** 迁移脚本只增不改是底线，如果某个版本确实做了不兼容变更，MAJOR 位要进位，并在 Release 里写清人工干预步骤。
+
 ---
 
 ## 六、Issue 与 PR
