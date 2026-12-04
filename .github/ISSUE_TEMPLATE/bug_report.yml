@@ -1,0 +1,86 @@
+name: Bug 报告
+description: 报告一个可复现的问题，帮助定位与修复
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。**缺信息的问题通常无法定位**，麻烦尽量填全。
+        提问前请先看一遍 [常见问题](../docs/DEPLOY.md)。
+
+  - type: textarea
+    id: phenomenon
+    attributes:
+      label: 现象
+      description: 实际发生了什么？你期望的是什么？
+      placeholder: 点「确认入库」后提示成功，但库存页面数量没有变化，刷新也没有。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 越具体越好，最好能让人照着点一遍就复现
+      placeholder: |
+        1. admin 登录 demo 账套
+        2. 采购入库单 RK2026120400001，物料 M-1001，数量 100
+        3. 点「确认入库」
+        4. 打开库存页面，M-1001 现存量仍为 0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及模块
+      options:
+        - 主数据（物料/客户/供应商/仓库/单位）
+        - Excel 批量导入
+        - 采购（订单/入库/红冲）
+        - 销售（订单/出库/红冲）
+        - 库存（余额/流水/成本/期初）
+        - 往来账（应收/应付/核销）
+        - 登录与权限
+        - 部署与启动
+        - 前端页面
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: Release tag 或 commit 短哈希
+      placeholder: v1.0.0 / 3bf6e11
+    validations:
+      required: true
+
+  - type: dropdown
+    id: database
+    attributes:
+      label: 数据库
+      options:
+        - H2（dev 默认）
+        - MySQL 8（生产）
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或报错
+      description: 后端异常栈或浏览器控制台输出。请先去掉密码、token、真实客户名
+      render: shell
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 已搜索现有 Issue，确认没有重复
+          required: true
+        - label: 已清除日志中的敏感信息（密码、token、真实客户名与金额）
+          required: true

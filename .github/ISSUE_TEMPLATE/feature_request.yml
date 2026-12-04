@@ -1,0 +1,56 @@
+name: 功能需求
+description: 提出一个功能需求或改进建议
+title: "[FEAT] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **进 Roadmap 的门槛：至少 3 个独立用户提出，或维护者确认属于核心闭环缺口。**
+        提出前请先确认不在 [不做清单](../docs/PRD.md) 里：生产制造（BOM/工单/工序）、总账凭证体系、原生移动 App、内建工作流引擎、报表设计器。
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你的业务场景
+      description: 什么规模的公司、什么行业、谁在用什么环节？场景比功能描述更有价值
+      placeholder: 我们做五金批发，5 个人，仓管每天要手工登记几十张退货，现在只能新开一张反向出库单，对不上账。
+    validations:
+      required: true
+
+  - type: textarea
+    id: pain
+    attributes:
+      label: 现在怎么凑合，痛点在哪
+      description: 用 Excel？新开反向单据？还是干脆不记？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你期望的做法
+      description: 描述你想要的交互，不需要技术方案
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 对你来说的紧急程度
+      options:
+        - 阻塞业务，没法用
+        - 很影响效率，但能凑合
+        - 有了更好，没有也行
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 已搜索现有 Issue 与 Roadmap，确认没有重复
+          required: true
+        - label: 这不是「不做清单」里的方向
+          required: true
