@@ -94,6 +94,17 @@ export const financeApi = {
     request.post(`/fin/settlements/${id}/reverse`, null, { params: { reason } })
 }
 
+// ---------- 库存调整 ----------
+export const adjustmentApi = {
+  page: (params) => request.get('/inv/adjustments', { params }),
+  detail: (id) => request.get(`/inv/adjustments/${id}`),
+  create: (data) => request.post('/inv/adjustments', data),
+  confirm: (id) => request.post(`/inv/adjustments/${id}/confirm`),
+  cancel: (id) => request.post(`/inv/adjustments/${id}/cancel`),
+  reverse: (id, reason) =>
+    request.post(`/inv/adjustments/${id}/reverse`, null, { params: { reason } })
+}
+
 // ---------- 系统 ----------
 export const systemApi = {
   users: (params) => request.get('/system/users', { params }),

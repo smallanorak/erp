@@ -255,15 +255,39 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 ---
 
+### ADR-012：库存调整单一单一方向，盘亏单价不可手填
+
+**背景**：除期初建账外，系统没有合法的在库修正入口。盘点差异、报损、样品领用只能靠红冲业务单据绕道，而红冲的语义是"这张单没发生过"——货确实出去了，单据链路却断了。
+
+**决策一：一张单只走一个方向**（`PROFIT` 只增 / `LOSS` 只减）。
+
+库存唯一写入口 `changeStock` 的契约是 `BizType.direction != 0`，方向为 0 直接抛 `PARAM_ERROR`。这迫使调整单在两种做法里选一个：
+
+1. 让 `changeStock` 支持方向混合的单据 → 需要改核心写入口，影响所有模块；
+2. 让单据迁就写入口 → 一次盘点有盈有亏就开两张单。
+
+**选 2**。数字上完全等价（同一盘点日两张单，汇总仍等于净差异），而核心写入口一行不动。原 `BizType.STOCK_ADJUST`（方向 0）因此被删除——它从加入的第一天起就跑不通，是个埋着的坑。
+
+**决策二：盘亏单价禁止手工填写。**
+
+- 盘盈的入账单价必须由人指定（缺省取物料 `purchase_price`）：盘盈的本质是"发现了不知来路的货"，值多少钱只能人判断。
+- 盘亏过账时一律按当前移动加权均价结转，请求里传的价格被丢弃。允许手填盘亏单价，等于允许操作人随手调节本期损益——这是会计红线，不是产品偏好。
+
+**红冲的成本处理同样不对称**：盘盈红冲按**当前均价**出库（货早在盘盈当天就混进库存统一计价了，按原入账价抽走会凭空制造成本差异）；盘亏红冲按**原结转成本**入账（否则这笔"退回"会在成本上白捡一次损益）。
+
+**踩到的坑（值得记）**：`confirm` 里先 CAS 把状态改成 `CONFIRMED`，再用 `updateById(adj)` 回写汇总字段——`adj` 是 CAS 之前读出来的对象，`status` 还是 `DRAFT`，于是刚过账的单据被写回草稿，重复确认也就拦不住了。冒烟第 14 节第一次运行就把它揪出来（`[FAIL] 盘盈单过账成功`）。正确做法是只 `set` 需要变化的字段：`total_qty`、`total_amount`。
+
+---
+
 ## 四、数据模型
 
-### 4.1 分域表清单（24 张）
+### 4.1 分域表清单（26 张）
 
 | 域 | 表 | 说明 |
 | --- | --- | --- |
 | 系统 | `sys_tenant` `sys_user` `sys_role` `sys_user_role` `sys_seq` `sys_audit_log` | 账号全局唯一（登录不区分租户） |
 | 主数据 | `md_material` `md_customer` `md_supplier` `md_warehouse` `md_unit` | `(tenant_id, code)` 唯一 |
-| 库存 | `inv_stock` `inv_txn` | `(tenant_id, warehouse_id, material_id)` 唯一 |
+| 库存 | `inv_stock` `inv_txn` `inv_adjustment` `inv_adjustment_item` | `(tenant_id, warehouse_id, material_id)` 唯一；调整单台账 → 明细 |
 | 往来 | `fin_ar_ap` `fin_settlement` `fin_settlement_item` | 台账 → 核销明细 |
 | 采购 | `pur_order` `pur_order_item` `pur_receipt` `pur_receipt_item` | 订单行记 `received_qty` 防超收 |
 | 销售 | `sal_order` `sal_order_item` `sal_shipment` `sal_shipment_item` | 订单行记 `shipped_qty` 防超发 |
@@ -380,6 +404,29 @@ POST /api/md/materials/import  (multipart: file)
 
 前端 `before-upload` 返回 `false` 阻止 el-upload 自带上传，改由 `uploadFile()` 走统一 axios 实例，这样 token 注入和错误提示与其他接口一致。
 
+### 5.6 库存调整（盘盈 / 盘亏）
+
+```
+POST /api/inv/adjustments        # 建草稿，不动库存
+  ├─ adjustType ∈ {PROFIT, LOSS}，reason 必填（说不清原因的调整就是账外账）
+  ├─ 同一物料在一张单里只能出现一次
+  ├─ PROFIT：单价缺失则取物料参考进价，仍缺失直接拒绝
+  └─ LOSS：请求里的 price 被丢弃，置 null 待过账回填
+
+POST /api/inv/adjustments/{id}/confirm
+  ├─ CAS: UPDATE ... SET status='CONFIRMED' WHERE id=? AND status='DRAFT'
+  ├─ for each 明细: changeStock(
+  │      bizType = PROFIT ? STOCK_ADJUST_IN : STOCK_ADJUST_OUT,
+  │      unitCost = PROFIT ? 单价的入账价 : null   ← 盘亏由 changeStock 按均价算)
+  ├─ 回填 price / amount（盘亏的 price 就是这一刻的均价）
+  └─ 只回写 total_qty / total_amount（不可 updateById 整对象，见 ADR-012）
+
+POST /api/inv/adjustments/{id}/cancel    # 仅 DRAFT → CANCELLED
+POST /api/inv/adjustments/{id}/reverse   # 仅 CONFIRMED → REVERSED，反向动一次库存
+```
+
+**为什么盘亏要过两次校验**：草稿阶段不碰库存，所以"盘亏 999999 件"能建成草稿；真正的 `2001 库存不足` 在过账时才由 `changeStock` 抛出，整个事务回滚，单据留在 `DRAFT`。这样建单不受当时库存快照限制，过账时以真实库存为准。
+
 ---
 
 ## 六、API 规范
@@ -415,6 +462,8 @@ POST /api/md/materials/import  (multipart: file)
 | POST | `/api/sal/shipments/{id}/confirm` | 确认出库（联动库存+应收） |
 | POST | `/api/sal/shipments/{id}/reverse?reason=` | 红冲出库（按原成本回补库存+作废应收） |
 | GET | `/api/inv/stocks` `.../txns` `.../stocks/warning` `.../summary` | 库存查询 |
+| GET/POST | `/api/inv/adjustments` `.../adjustments/{id}` | 库存调整单列表 / 详情 / 新建 |
+| POST | `/api/inv/adjustments/{id}/confirm` `.../cancel` `.../reverse?reason=` | 调整单过账 / 作废 / 红冲 |
 | POST | `/api/md/{materials\|customers\|suppliers\|warehouses\|units}/import` | Excel 批量导入（multipart，字段 `file`） |
 | GET | `/api/md/{...}/import-template` | 下载导入模板（.xlsx） |
 | POST | `/api/inv/stocks/import` `GET .../import-template` | 期初建账导入 / 模板 |
@@ -525,7 +574,7 @@ erp-plugin-api
 | 红冲不生成红字单据 | 原单冻结，重做业务需新开单 | 设计如此（ADR-009），符合审计直觉 |
 | 无批次/序列号 | 不适用食品、医药、电子元器件追溯 | 按需做成可选插件 |
 | 导入只收 .xlsx | 不支持 .xls / CSV，单文件上限 5000 行 | 按需扩展 `ExcelUtils.read` 入参 |
-| 期初建账不可二次导入 | 已有库存的仓库×物料被拒绝 | 后续走"库存调整单" |
+| 期初建账不可二次导入 | 已有库存的仓库×物料被拒绝 | 走"库存调整单"（v1.2.0 已提供） |
 | JWT 无黑名单 | 登出后 token 在有效期内仍可用 | 可选 Redis 模块 |
 | 审计表无归档 | 长期运行会膨胀 | 按季度归档到冷表 |
 | 前端包 1.2MB | 首屏偏大 | 按需引入 Element Plus 组件 |
@@ -541,7 +590,7 @@ mvn clean install -DskipTests
 # 启动（H2）
 java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
-# 端到端验证（40 项断言，可重复执行）
+# 端到端验证（50 项断言，可重复执行）
 pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 # 前端

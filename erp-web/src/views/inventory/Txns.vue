@@ -69,10 +69,15 @@ function num(v) {
 function bizText(type) {
   return {
     PUR_RECEIPT: '采购入库',
+    PUR_RECEIPT_REVERSE: '采购入库红冲',
     SAL_SHIPMENT: '销售出库',
+    SAL_SHIPMENT_REVERSE: '销售出库红冲',
     STOCK_TRANSFER_IN: '调拨入库',
     STOCK_TRANSFER_OUT: '调拨出库',
-    STOCK_ADJUST: '库存调整',
+    STOCK_ADJUST_IN: '盘盈入库',
+    STOCK_ADJUST_IN_REVERSE: '盘盈红冲',
+    STOCK_ADJUST_OUT: '盘亏出库',
+    STOCK_ADJUST_OUT_REVERSE: '盘亏红冲',
     STOCK_INIT: '期初建账'
   }[type] || type
 }

@@ -27,6 +27,7 @@ const routes = [
 
       { path: 'inv/stocks', name: 'stocks', component: () => import('../views/inventory/Stocks.vue'), meta: { title: '库存余额' } },
       { path: 'inv/txns', name: 'txns', component: () => import('../views/inventory/Txns.vue'), meta: { title: '出入库流水' } },
+      { path: 'inv/adjustments', name: 'adjustments', component: () => import('../views/inventory/Adjustments.vue'), meta: { title: '库存调整' } },
 
       { path: 'fin/arap', name: 'arap', component: () => import('../views/finance/ArAp.vue'), meta: { title: '应收应付' } },
       { path: 'fin/settlements', name: 'settlements', component: () => import('../views/finance/Settlements.vue'), meta: { title: '收付款单' } },

@@ -21,6 +21,7 @@ public enum ErrorCode {
 
     STOCK_NOT_ENOUGH(2001, "库存不足"),
     STOCK_FROZEN(2002, "库存已冻结，请先解冻"),
+    INV_ADJUSTMENT_STATUS_INVALID(2003, "调整单状态不允许该操作"),
 
     PUR_ORDER_STATUS_INVALID(3001, "采购单状态不允许该操作"),
     PUR_RECEIPT_QTY_EXCEED(3002, "入库数量超过订单可入库数量"),

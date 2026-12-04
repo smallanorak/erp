@@ -11,7 +11,10 @@ public enum BizType {
     SAL_SHIPMENT_REVERSE("销售出库红冲", 1),
     STOCK_TRANSFER_OUT("调拨出库", -1),
     STOCK_TRANSFER_IN("调拨入库", 1),
-    STOCK_ADJUST("库存调整", 0),
+    STOCK_ADJUST_IN("库存调整-盘盈", 1),
+    STOCK_ADJUST_IN_REVERSE("盘盈红冲", -1),
+    STOCK_ADJUST_OUT("库存调整-盘亏", -1),
+    STOCK_ADJUST_OUT_REVERSE("盘亏红冲", 1),
     STOCK_INIT("期初建账", 1);
 
     private final String label;

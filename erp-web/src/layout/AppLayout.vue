@@ -56,6 +56,7 @@
           </template>
           <el-menu-item index="/inv/stocks">库存余额</el-menu-item>
           <el-menu-item index="/inv/txns">出入库流水</el-menu-item>
+          <el-menu-item index="/inv/adjustments">库存调整</el-menu-item>
         </el-sub-menu>
 
         <el-sub-menu index="fin">

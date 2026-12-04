@@ -343,6 +343,85 @@ if ($targetSettle) {
     Assert-True $false "找不到核销了本次应收的收付款单"
 }
 
+Write-Host "`n=== 14. 库存调整单（盘盈 / 盘亏） ===" -ForegroundColor Cyan
+
+$m3 = $materials | Where-Object { $_.code -eq "M-1003" }
+$adjBase = Get-StockOf -Code "M-1003" -Token $token
+
+# 盘盈 20 件，入账单价 6.5
+$profitId = Invoke-Api -Method Post -Path "/api/inv/adjustments" -Token $token -Body @{
+    adjustType  = "PROFIT"
+    warehouseId = $warehouse.id
+    reason      = "冒烟测试-盘盈"
+    items       = @(@{ materialId = $m3.id; qty = 20; price = 6.5 })
+}
+Invoke-Api -Method Post -Path "/api/inv/adjustments/$profitId/confirm" -Token $token | Out-Null
+$profitDetail = Invoke-Api -Method Get -Path "/api/inv/adjustments/$profitId" -Token $token
+Assert-True ($profitDetail.adjustment.status -eq "CONFIRMED") "盘盈单过账成功（$($profitDetail.adjustment.docNo)）"
+$adjStock = Get-StockOf -Code "M-1003" -Token $token
+Assert-True ($adjStock.qty -eq ($adjBase.qty + 20)) "盘盈后库存 = $($adjBase.qty)+20（实际 $($adjStock.qty)）"
+Assert-True ([decimal]$profitDetail.items[0].price -eq 6.5) "盘盈明细回填入账单价 6.5"
+
+$dupConfirm = $false
+try {
+    Invoke-Api -Method Post -Path "/api/inv/adjustments/$profitId/confirm" -Token $token | Out-Null
+} catch {
+    $dupConfirm = $_.Exception.Message -match "2003|状态"
+}
+Assert-True $dupConfirm "重复确认被拦截"
+
+# 盘亏 5 件：单价不填，过账时按当前移动加权均价结转
+$lossId = Invoke-Api -Method Post -Path "/api/inv/adjustments" -Token $token -Body @{
+    adjustType  = "LOSS"
+    warehouseId = $warehouse.id
+    reason      = "冒烟测试-盘亏"
+    items       = @(@{ materialId = $m3.id; qty = 5 })
+}
+Invoke-Api -Method Post -Path "/api/inv/adjustments/$lossId/confirm" -Token $token | Out-Null
+$lossDetail = Invoke-Api -Method Get -Path "/api/inv/adjustments/$lossId" -Token $token
+$adjStock = Get-StockOf -Code "M-1003" -Token $token
+Assert-True ($adjStock.qty -eq ($adjBase.qty + 15)) "盘亏后库存 = 基数+15（实际 $($adjStock.qty)）"
+Assert-True ([decimal]$lossDetail.items[0].price -gt 0) "盘亏单价按当前均价结转（$($lossDetail.items[0].price)）"
+
+# 盘亏超量必须被库存校验拦住
+$overId = Invoke-Api -Method Post -Path "/api/inv/adjustments" -Token $token -Body @{
+    adjustType  = "LOSS"
+    warehouseId = $warehouse.id
+    reason      = "冒烟测试-超量盘亏"
+    items       = @(@{ materialId = $m3.id; qty = 999999 })
+}
+$overBlocked = $false
+try {
+    Invoke-Api -Method Post -Path "/api/inv/adjustments/$overId/confirm" -Token $token | Out-Null
+} catch {
+    $overBlocked = $_.Exception.Message -match "2001|库存不足"
+}
+Assert-True $overBlocked "盘亏超量被库存校验拦截"
+
+# 再开一张小盘盈单专供红冲：红冲要出库，必须保证库里够数
+$profitId2 = Invoke-Api -Method Post -Path "/api/inv/adjustments" -Token $token -Body @{
+    adjustType  = "PROFIT"
+    warehouseId = $warehouse.id
+    reason      = "冒烟测试-盘盈红冲"
+    items       = @(@{ materialId = $m3.id; qty = 3; price = 7 })
+}
+Invoke-Api -Method Post -Path "/api/inv/adjustments/$profitId2/confirm" -Token $token | Out-Null
+$adjStock = Get-StockOf -Code "M-1003" -Token $token
+Assert-True ($adjStock.qty -eq ($adjBase.qty + 18)) "第二张盘盈 +3 后库存 = 基数+18（实际 $($adjStock.qty)）"
+
+# 盘盈红冲：按当前均价出库，库存回落
+Invoke-Api -Method Post -Path "/api/inv/adjustments/$profitId2/reverse?reason=smoke-test" -Token $token | Out-Null
+$adjStock = Get-StockOf -Code "M-1003" -Token $token
+Assert-True ($adjStock.qty -eq ($adjBase.qty + 15)) "盘盈红冲后库存回落（$($adjStock.qty)）"
+
+$dupAdjRev = $false
+try {
+    Invoke-Api -Method Post -Path "/api/inv/adjustments/$profitId2/reverse" -Token $token | Out-Null
+} catch {
+    $dupAdjRev = $_.Exception.Message -match "6002|已红冲"
+}
+Assert-True $dupAdjRev "重复红冲调整单被拦截"
+
 Write-Host "`n============================================" -ForegroundColor Yellow
 Write-Host " 通过: $($script:passed)   失败: $($script:failed)" -ForegroundColor Yellow
 Write-Host "============================================" -ForegroundColor Yellow
