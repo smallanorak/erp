@@ -60,6 +60,15 @@ public class FinanceController {
         return Result.ok(settlementService.settle(request));
     }
 
+    @Operation(summary = "反核销（撤销收付款单的全部核销）")
+    @PostMapping("/settlements/{id}/reverse")
+    @AuditLog(module = "往来账", action = "反核销")
+    public Result<Void> reverseSettlement(@PathVariable Long id,
+                                          @RequestParam(required = false) String reason) {
+        settlementService.reverse(id, reason);
+        return Result.ok();
+    }
+
     @Operation(summary = "收付款单分页")
     @GetMapping("/settlements")
     public Result<PageResult<FinSettlement>> settlements(PageQuery query) {

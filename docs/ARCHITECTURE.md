@@ -240,6 +240,21 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 ---
 
+### ADR-011：反核销不删单据，用状态位 + CAS 回退
+
+**决策**：`POST /api/fin/settlements/{id}/reverse` 把收付款单置 `REVERSED`，并逐条回退 `fin_ar_ap` 的 `settled_amount` / `balance` / `status`。
+
+**理由**：
+- 删单据最省事，但"这笔 2850 的收款去哪了"就永远说不清。审计要的不是干净的表，是可解释的账。
+- 反核销必须挡得住双击：用 `UPDATE ... WHERE id=? AND status='CONFIRMED'` 的 CAS 抢占，影响行数为 0 即说明已被处理。先查后改的写法存在 TOCTOU 窗口，两个线程会各退一次余额，账上凭空多出钱。
+- 状态重算必须是三态：`settled=0 → OPEN`、`balance=0 → SETTLED`、否则 `PARTIAL`。不能只做减法，否则部分核销会被显示成未核销。
+
+**配套**：核销方向也加了「往来账是否已红冲」校验（`5005`），关掉"给一笔作废账单收钱"的入口。
+
+**代价**：反核销后原核销明细仍留在 `fin_settlement_item`，所有汇总查询都必须记得按 `status` 排除 `REVERSED`——这是每个新报表都要守的口径（`summaryByPartner` 与看板 SQL 已这么做）。
+
+---
+
 ## 四、数据模型
 
 ### 4.1 分域表清单（24 张）
@@ -332,6 +347,8 @@ POST /api/fin/settlements
         └─ 写 fin_settlement_item
 ```
 
+**反核销**：`POST /api/fin/settlements/{id}/reverse` 逐条回退这些字段（见 ADR-011）。它与红冲构成纠错闭环——红冲要求"往来账未核销"，已核销时先反核销，再红冲。
+
 ### 5.4 单据红冲（采购入库 / 销售出库）
 
 ```
@@ -403,6 +420,7 @@ POST /api/md/materials/import  (multipart: file)
 | POST | `/api/inv/stocks/import` `GET .../import-template` | 期初建账导入 / 模板 |
 | GET | `/api/fin/arap` `.../arap/summary` `.../arap/open` | 往来账 |
 | POST | `/api/fin/settlements` | 收付款核销 |
+| POST | `/api/fin/settlements/{id}/reverse?reason=` | 反核销（撤销核销，回退往来账余额） |
 | GET/POST | `/api/system/users` | 用户管理（ADMIN） |
 
 完整接口文档：启动后访问 `/doc.html`（Knife4j）。
@@ -523,11 +541,11 @@ mvn clean install -DskipTests
 # 启动（H2）
 java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
-# 端到端验证（34 项断言，可重复执行）
+# 端到端验证（40 项断言，可重复执行）
 pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 # 前端
 cd erp-web && npm install && npm run dev
 ```
 
-端到端脚本覆盖：登录鉴权、主数据、采购订单流转、分批入库、库存与成本、应付生成、销售出库、成本结转、应收生成、收款核销、流水回放、超卖拦截、Excel 批量导入与模板下载、采购/销售单据红冲（含已核销拦截与重复红冲拦截）。
+端到端脚本覆盖：登录鉴权、主数据、采购订单流转、分批入库、库存与成本、应付生成、销售出库、成本结转、应收生成、收款核销、流水回放、超卖拦截、Excel 批量导入与模板下载、采购/销售单据红冲（含已核销拦截与重复红冲拦截）、反核销及其后红冲闭环。

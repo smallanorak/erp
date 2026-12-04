@@ -15,6 +15,36 @@
 
 ---
 
+## [v1.1.0] - 2026-12-04
+
+打通「先反核销、再红冲」的纠错闭环。此前红冲被拦时会提示"请先反核销"，但系统里没有反核销入口——提示指出了路，路却是断的。这一版把路修通。
+
+### 新增
+
+- **反核销**：撤销一张收付款单的全部核销，往来账余额与状态自动还原
+  - 接口 `POST /api/fin/settlements/{id}/reverse?reason=`
+  - 单据置 `REVERSED`，保留原金额与核销明细，不做物理删除（否则审计时无法解释这笔钱去哪了）
+  - 往来账重算 `settled_amount` / `balance`，状态回落到 `OPEN`（完全未核销）、`PARTIAL`（部分）或 `SETTLED`（恰好结清）
+  - 并发安全：用 CAS `WHERE id=? AND status='CONFIRMED'` 抢占，双击只会成功一次，不会退两次钱
+  - 新增错误码：`5003` 已反核销、`5004` 状态不允许反核销、`5005` 往来账已红冲
+  - 前端收付款列表新增状态列（已核销 / 已反核销）与「反核销」入口，须填写原因
+
+### 变更
+
+- 核销时增加「往来账是否已红冲」校验（`5005`），堵住给一笔已作废的账收钱的漏洞
+- `fin_settlement` 新增 `reversed_at`、`reverse_reason`（Flyway `V4`，只增字段不改结构）
+
+### 修复
+
+- 冒烟脚本第 12 节红冲测试改为**自建专用入库单**：原实现复用前面那张已部分出库的入库单，在全新空库上必然报「库存不足」，所谓可重入只在老库上成立。这是脚本可信度问题，不是业务问题
+- 冒烟断言数 34 → 40，新增反核销 5 项与红冲原因落库 1 项
+
+### 升级说明
+
+执行 `V4` 迁移即可，无需人工干预。存量收付款单的 `status` 均为 `CONFIRMED`，`reversed_at` 为空，行为与升级前一致。
+
+---
+
 ## [v1.0.0] - 2026-12-04
 
 首个可用版本。进销存 + 往来账完整闭环，可作为中小贸易、批发、轻工组装类企业的第一套 ERP。
@@ -136,5 +166,6 @@
 
 ---
 
+[v1.1.0]: https://github.com/smallanorak/erp/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/smallanorak/erp/releases/tag/v1.0.0
-[Unreleased]: https://github.com/smallanorak/erp/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/smallanorak/erp/compare/v1.1.0...HEAD

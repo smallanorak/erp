@@ -8,6 +8,7 @@ import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -31,6 +32,15 @@ public class FinSettlement extends BaseEntity {
     private String method;
 
     private LocalDate settleDate;
+
+    @Schema(description = "CONFIRMED 已核销 / REVERSED 已反核销")
     private String status;
+
     private String remark;
+
+    @Schema(description = "反核销时间，null 表示未反核销")
+    private LocalDateTime reversedAt;
+
+    @Schema(description = "反核销原因")
+    private String reverseReason;
 }

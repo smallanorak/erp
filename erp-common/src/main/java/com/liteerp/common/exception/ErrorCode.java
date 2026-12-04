@@ -30,6 +30,9 @@ public enum ErrorCode {
 
     FIN_ACCOUNT_STATUS_INVALID(5001, "往来账状态不允许该操作"),
     FIN_ACCOUNT_SETTLED_CANNOT_REVERSE(5002, "往来账已发生核销，请先反核销再红冲"),
+    FIN_SETTLEMENT_ALREADY_REVERSED(5003, "该收付款单已反核销，不能重复操作"),
+    FIN_SETTLEMENT_NOT_REVERSIBLE(5004, "当前收付款单状态不允许反核销"),
+    FIN_ACCOUNT_REVERSED_CANNOT_SETTLE(5005, "往来账已红冲，不能核销或反核销"),
 
     DOC_STATUS_NOT_REVERSIBLE(6001, "当前单据状态不允许红冲"),
     DOC_ALREADY_REVERSED(6002, "该单据已红冲，不能重复操作"),

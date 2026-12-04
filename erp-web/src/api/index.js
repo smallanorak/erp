@@ -89,7 +89,9 @@ export const financeApi = {
   open: (partnerId, type) => request.get('/fin/arap/open', { params: { partnerId, type } }),
   settle: (data) => request.post('/fin/settlements', data),
   settlements: (params) => request.get('/fin/settlements', { params }),
-  settlementItems: (id) => request.get(`/fin/settlements/${id}/items`)
+  settlementItems: (id) => request.get(`/fin/settlements/${id}/items`),
+  reverseSettlement: (id, reason) =>
+    request.post(`/fin/settlements/${id}/reverse`, null, { params: { reason } })
 }
 
 // ---------- 系统 ----------

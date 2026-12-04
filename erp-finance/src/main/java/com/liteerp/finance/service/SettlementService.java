@@ -1,6 +1,7 @@
 package com.liteerp.finance.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.liteerp.common.api.PageQuery;
 import com.liteerp.common.api.PageResult;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -95,6 +97,11 @@ public class SettlementService {
         if (!expectedType.equals(arAp.getType())) {
             throw BizException.of(ErrorCode.PARAM_ERROR, "只能核销同类型的应收应付单据");
         }
+        // 已红冲的往来账余额已清零，再往里核销等于给一笔不存在的账收钱
+        if ("REVERSED".equals(arAp.getStatus())) {
+            throw BizException.of(ErrorCode.FIN_ACCOUNT_REVERSED_CANNOT_SETTLE,
+                    "往来账 " + arAp.getDocNo() + " 已红冲，不能核销");
+        }
         if ("SETTLED".equals(arAp.getStatus())) {
             throw BizException.of(ErrorCode.FIN_ACCOUNT_STATUS_INVALID, "该单据已结清，无需核销");
         }
@@ -117,6 +124,68 @@ public class SettlementService {
         link.setArApId(arAp.getId());
         link.setAmount(item.getAmount());
         settlementItemMapper.insert(link);
+    }
+
+    /**
+     * 反核销：撤销一张收付款单的全部核销，把往来账余额还原。
+     *
+     * <p>为什么必须有它：红冲已确认单据要求"往来账未核销"，
+     * 没有反核销，用户就被卡在"请先反核销"这句提示上无路可走——提示指出了路，路却是断的。</p>
+     *
+     * <p>反核销不删除收付款单，而是置 REVERSED 并保留原金额：
+     * 否则审计时无法解释"这笔 2850 的收款去哪了"。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void reverse(Long settlementId, String reason) {
+        FinSettlement settlement = settlementMapper.selectById(settlementId);
+        if (settlement == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "收付款单不存在");
+        }
+        if ("REVERSED".equals(settlement.getStatus())) {
+            throw BizException.of(ErrorCode.FIN_SETTLEMENT_ALREADY_REVERSED, "该收付款单已反核销，不能重复操作");
+        }
+        if (!"CONFIRMED".equals(settlement.getStatus())) {
+            throw BizException.of(ErrorCode.FIN_SETTLEMENT_NOT_REVERSIBLE,
+                    "收付款单当前状态为 " + settlement.getStatus() + "，不允许反核销");
+        }
+
+        // CAS 抢占：并发双击时只有一个请求能把 CONFIRMED 改成 REVERSED，
+        // 否则两个线程会各退一次余额，账上凭空多出钱。
+        int cas = settlementMapper.update(null, new LambdaUpdateWrapper<FinSettlement>()
+                .eq(FinSettlement::getId, settlementId)
+                .eq(FinSettlement::getStatus, "CONFIRMED")
+                .set(FinSettlement::getStatus, "REVERSED")
+                .set(FinSettlement::getReversedAt, LocalDateTime.now())
+                .set(FinSettlement::getReverseReason, reason));
+        if (cas == 0) {
+            throw BizException.of(ErrorCode.FIN_SETTLEMENT_ALREADY_REVERSED, "该收付款单已反核销，不能重复操作");
+        }
+
+        List<FinSettlementItem> items = itemsOf(settlementId);
+        if (items.isEmpty()) {
+            throw BizException.of(ErrorCode.SYSTEM_ERROR, "收付款单没有核销明细，无法反核销");
+        }
+        for (FinSettlementItem item : items) {
+            FinArAp arAp = arApMapper.selectForUpdate(item.getArApId());
+            if (arAp == null) {
+                throw BizException.of(ErrorCode.NOT_FOUND, "被核销的往来账不存在：" + item.getArApId());
+            }
+            if ("REVERSED".equals(arAp.getStatus())) {
+                throw BizException.of(ErrorCode.FIN_ACCOUNT_REVERSED_CANNOT_SETTLE,
+                        "往来账 " + arAp.getDocNo() + " 已红冲，不能再反核销");
+            }
+            BigDecimal settled = arAp.getSettledAmount() == null ? BigDecimal.ZERO : arAp.getSettledAmount();
+            BigDecimal after = settled.subtract(item.getAmount());
+            if (after.signum() < 0) {
+                throw BizException.of(ErrorCode.SYSTEM_ERROR,
+                        "往来账 " + arAp.getDocNo() + " 的已核销金额不足以回退，数据异常");
+            }
+            BigDecimal balance = arAp.getAmount().subtract(after);
+            arAp.setSettledAmount(after);
+            arAp.setBalance(balance);
+            arAp.setStatus(after.signum() == 0 ? "OPEN" : (balance.signum() == 0 ? "SETTLED" : "PARTIAL"));
+            arApMapper.updateById(arAp);
+        }
     }
 
     public PageResult<FinSettlement> page(PageQuery query) {

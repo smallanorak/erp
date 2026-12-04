@@ -161,7 +161,7 @@ pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080   # 必须 0 FAIL
 cd erp-web && npm run build            # 必须成功
 ```
 
-冒烟脚本当前 34 项断言，任何一项 FAIL 都不允许提交。脚本可重复执行（断言基于库存增量），不需要先清库。
+冒烟脚本当前 40 项断言，任何一项 FAIL 都不允许提交。脚本可重复执行（断言基于库存增量），不需要先清库；在全新空库上首跑也必须全绿。
 
 ### 更新日志约定
 
@@ -173,7 +173,7 @@ cd erp-web && npm run build            # 必须成功
 
 1. `CHANGELOG.md`：把 `Unreleased` 整段迁到新的版本标题下，标题带日期，同时清空 `Unreleased`
 2. 版本号：根 `pom.xml` 的 `<version>` 与要打的 tag 一致（`1.0.0` ↔ `v1.0.0`）
-3. 冒烟 34 项全 PASS，前端 `npm run build` 通过
+3. 冒烟 40 项全 PASS，前端 `npm run build` 通过
 4. `mvn clean install -DskipTests` 出包，确认 `erp-server/target/lite-erp.jar` 可独立启动
 5. `git tag -a vX.Y.Z -m "..."` 并 `git push origin vX.Y.Z`
 6. GitHub Release 写明「新增 / 变更 / 修复 / 已知限制 / 升级说明」，附上 jar
@@ -231,9 +231,9 @@ Bug 请附日志片段（脱敏）。功能请求请说明"你现在用什么办
 2. 单据打印模板
 3. 插件 SPI（电商对接、发票、通知）
 4. 库存调整单（期初建账之外的在库修正入口）
-5. 反核销（配合红冲使用）
 
 已完成（v1.0）：Excel 批量导入（物料/客户/供应商/仓库/单位/期初库存）、已确认单据红冲（采购入库/销售出库）。
+已完成（v1.1）：反核销（撤销收付款单的核销，回退往来账）。
 
 **明确不做**：生产制造（BOM/工单）、总账凭证体系、原生移动 App、内建工作流引擎。提出这些会被引导到插件方向。
 

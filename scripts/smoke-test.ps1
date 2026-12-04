@@ -263,37 +263,84 @@ try {
 }
 
 Write-Host "`n=== 12. 红冲（反向库存 + 作废往来账） ===" -ForegroundColor Cyan
-$receipts = Invoke-Api -Method Get -Path "/api/pur/receipts?size=10" -Token $token
-$target = $receipts.records | Where-Object { $_.status -eq "CONFIRMED" } | Select-Object -First 1
-if ($target) {
-    $beforeReverse = Get-StockOf -Code "M-1001" -Token $token
-    Invoke-Api -Method Post -Path "/api/pur/receipts/$($target.id)/reverse?reason=smoke-test" -Token $token | Out-Null
-    $afterReverse = Get-StockOf -Code "M-1001" -Token $token
-    $reversed = Invoke-Api -Method Get -Path "/api/pur/receipts/$($target.id)" -Token $token
-    Assert-True ($reversed.receipt.status -eq "REVERSED") "入库单红冲后状态 REVERSED（$($target.docNo)）"
-    Assert-True ($afterReverse.qty -lt $beforeReverse.qty) "红冲后库存回落 $($beforeReverse.qty) → $($afterReverse.qty)"
 
-    $dupBlocked = $false
-    try {
-        Invoke-Api -Method Post -Path "/api/pur/receipts/$($target.id)/reverse" -Token $token | Out-Null
-    } catch {
-        $dupBlocked = $_.Exception.Message -match "6002|已红冲"
-    }
-    Assert-True $dupBlocked "重复红冲被拦截"
-} else {
-    Assert-True $false "找不到可红冲的已确认入库单"
+# 独立造一张量小的入库单用于红冲：不复用前面的单，因为它入的货已经出库了，
+# 在空库上红冲必然库存不足（这曾让脚本在全新环境下首跑就挂）。
+$rcOrderId = Invoke-Api -Method Post -Path "/api/pur/orders" -Token $token -Body @{
+    supplierId  = $supplier.id
+    warehouseId = $warehouse.id
+    remark      = "冒烟测试-红冲专用单"
+    items       = @(@{ materialId = $m2.id; qty = 30; price = 10 })
+}
+Invoke-Api -Method Post -Path "/api/pur/orders/$rcOrderId/confirm" -Token $token | Out-Null
+$rcOrder = Invoke-Api -Method Get -Path "/api/pur/orders/$rcOrderId" -Token $token
+$rcReceiptId = Invoke-Api -Method Post -Path "/api/pur/receipts" -Token $token -Body @{
+    orderId     = $rcOrderId
+    warehouseId = $warehouse.id
+    remark      = "冒烟测试-红冲专用入库"
+    items       = @(@{ orderItemId = $rcOrder.items[0].id; materialId = $m2.id; qty = 30; price = 10 })
+}
+Invoke-Api -Method Post -Path "/api/pur/receipts/$rcReceiptId/confirm" -Token $token | Out-Null
+
+$beforeReverse = Get-StockOf -Code "M-1002" -Token $token
+Invoke-Api -Method Post -Path "/api/pur/receipts/$rcReceiptId/reverse?reason=smoke-test" -Token $token | Out-Null
+$afterReverse = Get-StockOf -Code "M-1002" -Token $token
+$rcDetail = Invoke-Api -Method Get -Path "/api/pur/receipts/$rcReceiptId" -Token $token
+Assert-True ($rcDetail.receipt.status -eq "REVERSED") "入库单红冲后状态 REVERSED（$($rcDetail.receipt.docNo)）"
+Assert-True (($beforeReverse.qty - $afterReverse.qty) -eq 30) "红冲后库存回落 30（$($beforeReverse.qty) → $($afterReverse.qty)）"
+Assert-True ($rcDetail.receipt.reverseReason -eq "smoke-test") "红冲原因已落库（$($rcDetail.receipt.reverseReason)）"
+
+$dupBlocked = $false
+try {
+    Invoke-Api -Method Post -Path "/api/pur/receipts/$rcReceiptId/reverse" -Token $token | Out-Null
+} catch {
+    $dupBlocked = $_.Exception.Message -match "6002|已红冲"
+}
+Assert-True $dupBlocked "重复红冲被拦截"
+
+# 已核销的出库单：必须先反核销才能红冲
+$settleBlocked = $false
+try {
+    Invoke-Api -Method Post -Path "/api/sal/shipments/$shipmentId/reverse" -Token $token | Out-Null
+} catch {
+    $settleBlocked = $_.Exception.Message -match "5002|已发生核销"
+}
+Assert-True $settleBlocked "已核销的出库单不允许红冲"
+
+Write-Host "`n=== 13. 反核销（把被 5002 卡住的账解开） ===" -ForegroundColor Cyan
+
+# 找到核销了本次应收的那张收付款单，而不是随便取一张
+$settlements = Invoke-Api -Method Get -Path "/api/fin/settlements?size=10" -Token $token
+$targetSettle = $null
+foreach ($s in ($settlements.records | Where-Object { $_.status -eq "CONFIRMED" -and $_.type -eq "RECEIPT" } | Select-Object -First 5)) {
+    $its = Invoke-Api -Method Get -Path "/api/fin/settlements/$($s.id)/items" -Token $token
+    if ($its | Where-Object { $_.arApId -eq $ar.id }) { $targetSettle = $s; break }
 }
 
-$shipments = Invoke-Api -Method Get -Path "/api/sal/shipments?size=10" -Token $token
-$settledShipment = $shipments.records | Where-Object { $_.status -eq "CONFIRMED" } | Select-Object -First 1
-if ($settledShipment) {
-    $settleBlocked = $false
+if ($targetSettle) {
+    Invoke-Api -Method Post -Path "/api/fin/settlements/$($targetSettle.id)/reverse?reason=smoke-test" -Token $token | Out-Null
+    $arRow = (Invoke-Api -Method Get -Path "/api/fin/arap?type=AR&size=50" -Token $token).records |
+             Where-Object { $_.id -eq $ar.id }
+    Assert-True ($arRow.status -eq "OPEN") "反核销后应收状态复原为 OPEN（$($arRow.status)）"
+    Assert-True ([decimal]$arRow.balance -eq 199) "反核销后未结余额复原为 199（实际 $($arRow.balance)）"
+
+    $dupRev = $false
     try {
-        Invoke-Api -Method Post -Path "/api/sal/shipments/$($settledShipment.id)/reverse" -Token $token | Out-Null
+        Invoke-Api -Method Post -Path "/api/fin/settlements/$($targetSettle.id)/reverse" -Token $token | Out-Null
     } catch {
-        $settleBlocked = $_.Exception.Message -match "5002|已发生核销"
+        $dupRev = $_.Exception.Message -match "5003|已反核销"
     }
-    Assert-True $settleBlocked "已核销的出库单不允许红冲"
+    Assert-True $dupRev "重复反核销被拦截"
+
+    # 关键：反核销之后，原本被 5002 挡住的红冲必须能走通，证明提示指的那条路是通的
+    $beforeShipRev = Get-StockOf -Code "M-1001" -Token $token
+    Invoke-Api -Method Post -Path "/api/sal/shipments/$shipmentId/reverse?reason=smoke-test" -Token $token | Out-Null
+    $afterShipRev = Get-StockOf -Code "M-1001" -Token $token
+    $shipRevDetail = Invoke-Api -Method Get -Path "/api/sal/shipments/$shipmentId" -Token $token
+    Assert-True ($shipRevDetail.shipment.status -eq "REVERSED") "反核销后出库单可红冲（状态 $($shipRevDetail.shipment.status)）"
+    Assert-True ($afterShipRev.qty -gt $beforeShipRev.qty) "红冲出库后库存回补 $($beforeShipRev.qty) → $($afterShipRev.qty)"
+} else {
+    Assert-True $false "找不到核销了本次应收的收付款单"
 }
 
 Write-Host "`n============================================" -ForegroundColor Yellow
