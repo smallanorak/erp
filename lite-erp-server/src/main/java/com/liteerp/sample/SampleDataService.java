@@ -91,8 +91,8 @@ public class SampleDataService {
         return new Counts(
                 customerService.count(),
                 materialService.count(),
-                purOrderMapper.selectCount(new QueryWrapper<>()),
-                salOrderMapper.selectCount(new QueryWrapper<>()));
+                purOrderMapper.selectCount(null),
+                salOrderMapper.selectCount(null));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -118,8 +118,8 @@ public class SampleDataService {
         Long gauge = material("V-005", "压力表 0-1.6MPa", "台", set, "65", "120", null, 0, 0);
         Long butterfly = material("V-006", "电动蝶阀 DN80", "台", set, "320", "560", null, 1, 0);
 
-        boolean hasPurchase = purOrderMapper.selectCount(new QueryWrapper<>()) > 0;
-        boolean hasSales = salOrderMapper.selectCount(new QueryWrapper<>()) > 0;
+        boolean hasPurchase = purOrderMapper.selectCount(null) > 0;
+        boolean hasSales = salOrderMapper.selectCount(null) > 0;
 
         if (!hasPurchase) {
             Long orderId = purchaseOrder(today, supplier, warehouse, List.of(

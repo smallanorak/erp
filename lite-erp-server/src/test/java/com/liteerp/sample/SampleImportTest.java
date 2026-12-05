@@ -27,10 +27,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 锁账套行把同租户导入串行化，后到的线程等第一个提交后读到已有单据就跳过。
  * 并发用例不能加 @Transactional，否则锁永远等不到提交；每个用例 provision 独立租户，
  * 天然隔离、互不清理。</p>
+ *
+ * <p>本类跑在 test 内存库（H2）上，只钉住 H2 下的并发行为；生产 MySQL 在
+ * REPEATABLE READ 下「快照须在拿到锁之后才建立」这一点靠 lockTenant 先取锁、
+ * 再读单据的代码顺序保证，未被本测试覆盖。</p>
  */
 @SpringBootTest
 @ActiveProfiles("test")
-class SampleImportConcurrentTest {
+class SampleImportTest {
 
     @Autowired
     private SampleDataService sampleDataService;
