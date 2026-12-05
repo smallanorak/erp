@@ -52,7 +52,12 @@ public class TenantProvisionService {
             new RoleTemplate("FINANCE", "财务", "往来账、收付款、发票", List.of(
                     "menu:dashboard", "menu:masterdata", "menu:finance", "menu:inventory",
                     "md:edit", "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
-                    "inv:view", "rpt:view")));
+                    "inv:view", "rpt:view")),
+            // 演示/访客账号专用：能浏览所有页面和报表，但没有任何写权限，避免演示站被改坏
+            new RoleTemplate("VIEWER", "演示访客", "只读浏览，不能修改任何数据", List.of(
+                    "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:sales",
+                    "menu:inventory", "menu:finance", "menu:system",
+                    "rpt:view", "inv:view", "fin:view", "sys:audit")));
 
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;

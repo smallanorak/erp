@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * 首启初始化：默认租户、内置角色、管理员账号。
@@ -36,6 +37,8 @@ public class AdminInitializer implements ApplicationRunner {
 
     private static final long DEFAULT_TENANT_ID = 1L;
     private static final String DEV_PASSWORD = "admin123";
+    /** 公开演示站专用口令，固定值方便访客登录；只绑只读角色，不构成生产凭据 */
+    private static final String DEMO_PASSWORD = "demo123456";
     private static final String PASSWORD_CHARS =
             "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -50,6 +53,7 @@ public class AdminInitializer implements ApplicationRunner {
         ensureTenant();
         provisionService.ensureBase(DEFAULT_TENANT_ID);
         ensureAdmin();
+        ensureDemo();
     }
 
     private void ensureTenant() {
@@ -120,6 +124,48 @@ public class AdminInitializer implements ApplicationRunner {
         } else {
             log.info("初始管理员已创建：admin / {}（开发默认口令，生产 profile 下不再使用）", DEV_PASSWORD);
         }
+    }
+
+    /**
+     * 演示访客账号：固定口令，绑定只读 VIEWER 角色。
+     *
+     * <p>公开演示站需要一个谁都能登录的账号，但不能让它改数据，所以单独建一个 demo 账号
+     * 并只给浏览权限。口令写死在这里是有意为之——它只用于公开演示，不是生产凭据；
+     * 正式部署不需要演示账号时，删掉 {@link #run} 里的这一行即可。</p>
+     */
+    private void ensureDemo() {
+        Long count = jdbcTemplate.queryForObject(
+                "select count(1) from sys_user where tenant_id = ? and username = 'demo'",
+                Long.class, DEFAULT_TENANT_ID);
+        if (count != null && count > 0) {
+            return;
+        }
+        Long demoId = jdbcTemplate.queryForObject(
+                "select coalesce(max(id), 0) + 1 from sys_user", Long.class);
+        jdbcTemplate.update("""
+                        insert into sys_user(id, tenant_id, username, password, real_name, status, is_admin,
+                                             must_change_pwd, created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,?,?,?,?,0)
+                        """,
+                demoId, DEFAULT_TENANT_ID, "demo", passwordEncoder.encode(DEMO_PASSWORD),
+                "演示账号", 1, 0, 0, LocalDateTime.now(), LocalDateTime.now());
+
+        List<Long> viewerRoleIds = jdbcTemplate.queryForList(
+                "select id from sys_role where tenant_id = ? and code = 'VIEWER' and deleted = 0",
+                Long.class, DEFAULT_TENANT_ID);
+        if (viewerRoleIds.isEmpty()) {
+            log.warn("VIEWER 角色不存在，演示账号已创建但未绑定角色");
+            return;
+        }
+        Long userRoleId = jdbcTemplate.queryForObject(
+                "select coalesce(max(id), 0) + 1 from sys_user_role", Long.class);
+        jdbcTemplate.update("""
+                        insert into sys_user_role(id, tenant_id, user_id, role_id, created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,0)
+                        """,
+                userRoleId, DEFAULT_TENANT_ID, demoId, viewerRoleIds.get(0),
+                LocalDateTime.now(), LocalDateTime.now());
+        log.info("演示账号已创建：demo / {}（只读访客，绑定 VIEWER 角色）", DEMO_PASSWORD);
     }
 
     private String randomPassword() {
