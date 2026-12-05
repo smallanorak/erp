@@ -104,23 +104,26 @@ npm run build          # 产物在 dist/
 ## 四、方式三：Docker Compose
 
 ```bash
-# 1. 构建前端产物
-cd erp-web && npm install && npm run build && cd ..
+# 一条命令：前端在镜像内构建（deploy/Dockerfile.web）→ Nginx，后端 maven 构建 → JRE
+# 首次会拉取基础镜像并编译，约 3～8 分钟
+docker compose -f deploy/docker-compose.yml up -d --build
 
-# 2. 把产物放到 compose 约定的目录
-mkdir -p deploy/web
-cp -r erp-web/dist/* deploy/web/
-
-# 3. 启动（首次会拉取镜像并编译后端，约 3～8 分钟）
-cd deploy
-docker compose up -d
-
-# 4. 查看状态与日志
-docker compose ps
-docker compose logs -f server
+# 查看状态与日志
+docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml logs -f server
 ```
 
-访问 `http://服务器IP/`。
+不再需要手工 `npm run build` 再拷 `dist/`——`Dockerfile.web` 自带 `node build → nginx` 两阶段，并内置 `nginx.conf`。
+
+访问 `http://服务器IP/`。想让它看起来像真在用的系统：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec server sh -c \
+  "BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py" 2>/dev/null || \
+  echo "镜像未带 python，可在宿主机执行：BASE_URL=http://服务器IP/api python3 scripts/seed_demo.py"
+```
+
+演示数据脚本是可选的，生产环境不要跑。
 
 **默认端口与密码**（生产必须改）：
 

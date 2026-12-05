@@ -6,6 +6,7 @@ import com.liteerp.common.api.Result;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.framework.audit.AuditLog;
+import com.liteerp.framework.excel.ExcelExporter;
 import com.liteerp.framework.excel.ExcelUtils;
 import com.liteerp.inventory.entity.InvTxn;
 import com.liteerp.inventory.service.InventoryService;
@@ -68,6 +69,13 @@ public class InventoryController {
         return Result.ok(inventoryService.batchStocks(materialId, warehouseId, keyword));
     }
 
+    @Operation(summary = "临期与已过期批次（默认 30 天预警窗口）")
+    @GetMapping("/batches/expiring")
+    public Result<List<Map<String, Object>>> expiringBatches(
+            @RequestParam(defaultValue = "30") int days) {
+        return Result.ok(inventoryService.expiringBatches(days));
+    }
+
     @Operation(summary = "期初库存 Excel 导入（仅限无库存的商品）")
     @PostMapping("/stocks/import")
     @PreAuthorize("hasAuthority('inv:adjust')")
@@ -96,5 +104,43 @@ public class InventoryController {
         if (!name.endsWith(".xlsx")) {
             throw BizException.of(ErrorCode.PARAM_ERROR, "仅支持 .xlsx 格式，请用 Excel 另存为 xlsx 后重试");
         }
+    }
+
+    // ---------------- 导出 ----------------
+
+    @Operation(summary = "导出库存余额")
+    @GetMapping("/stocks/export")
+    public void exportStocks(InventoryService.StockQuery query, HttpServletResponse response) {
+        ExcelExporter.send(response, "库存余额", "库存余额",
+                List.of("仓库", "物料编码", "物料名称", "单位", "数量", "平均成本", "金额"),
+                inventoryService.exportStockRows(query));
+    }
+
+    @Operation(summary = "导出入库流水")
+    @GetMapping("/txns/export")
+    public void exportTxns(InventoryService.TxnQuery query, HttpServletResponse response) {
+        ExcelExporter.send(response, "出入库流水", "流水",
+                List.of("单号", "业务类型", "仓库", "物料编码", "物料名称", "单位", "批次号",
+                        "数量", "变动前", "变动后", "单位成本", "金额", "时间"),
+                inventoryService.exportTxnRows(query));
+    }
+
+    @Operation(summary = "导出批次余量")
+    @GetMapping("/batches/export")
+    public void exportBatches(@RequestParam(required = false) Long materialId,
+                              @RequestParam(required = false) Long warehouseId,
+                              @RequestParam(required = false) String keyword,
+                              HttpServletResponse response) {
+        List<Map<String, Object>> data = inventoryService.batchStocks(materialId, warehouseId, keyword);
+        List<List<Object>> rows = new java.util.ArrayList<>();
+        for (Map<String, Object> row : data) {
+            rows.add(List.of(
+                    row.get("warehouseName"), row.get("materialCode"), row.get("materialName"),
+                    row.get("unitName"), row.get("batchNo"), row.get("qty"),
+                    row.get("expiryDate") == null ? "" : row.get("expiryDate"),
+                    row.get("shelfDays") == null ? "" : row.get("shelfDays")));
+        }
+        ExcelExporter.send(response, "批次余量", "批次余量",
+                List.of("仓库", "物料编码", "物料名称", "单位", "批次号", "余量", "到期日", "剩余有效天数"), rows);
     }
 }

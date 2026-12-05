@@ -39,6 +39,15 @@ public enum ErrorCode {
     DOC_ALREADY_REVERSED(6002, "该单据已红冲，不能重复操作"),
     DOC_NOT_FOUND(6003, "单据不存在"),
 
+    // 退货与调拨
+    PUR_RETURN_QTY_EXCEED(3003, "退货数量超过原单可退数量"),
+    SAL_RETURN_QTY_EXCEED(4003, "退货数量超过原单可退数量"),
+    INV_TRANSFER_INVALID(2004, "调拨单不允许该操作"),
+
+    // 发票台账
+    FIN_INVOICE_STATUS_INVALID(5006, "发票状态不允许该操作"),
+    FIN_INVOICE_AMOUNT_EXCEED(5007, "勾稽金额超过发票剩余可勾稽金额"),
+
     TENANT_INVALID(9001, "租户不存在或已停用"),
     TENANT_DISABLED(9002, "租户已停用"),
     LOGIN_FAILED(9003, "账号或密码错误"),

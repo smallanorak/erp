@@ -58,6 +58,8 @@ public class PurchaseReceiptService {
     private final InventoryService inventoryService;
     private final ArApService arApService;
     private final DocNoGenerator docNoGenerator;
+    /** 插件回调在事务内触发：插件异常被吞掉，不会回滚已过账的单据 */
+    private final com.liteerp.common.plugin.PluginRegistry pluginRegistry;
 
     public PageResult<PurReceipt> page(PageQuery query, String status) {
         QueryWrapper<PurReceipt> wrapper = new QueryWrapper<>();
@@ -140,6 +142,8 @@ public class PurchaseReceiptService {
             item.setQty(row.getQty());
             item.setPrice(row.getPrice());
             item.setBatchNo(row.getBatchNo());
+            item.setProductionDate(row.getProductionDate());
+            item.setExpiryDate(row.getExpiryDate());
             item.setAmount(row.getQty().multiply(row.getPrice()).setScale(2, RoundingMode.HALF_UP));
             items.add(item);
             total = total.add(item.getAmount());
@@ -177,6 +181,7 @@ public class PurchaseReceiptService {
         }
 
         BigDecimal total = BigDecimal.ZERO;
+        BigDecimal totalExTax = BigDecimal.ZERO;
         for (PurReceiptItem item : items) {
             if (item.getOrderItemId() != null) {
                 PurOrderItem orderItem = orderItemMapper.selectForUpdate(item.getOrderItemId());
@@ -202,22 +207,33 @@ public class PurchaseReceiptService {
                     .qty(item.getQty())
                     .unitCost(item.getPrice())
                     .batchNo(item.getBatchNo())
+                    .productionDate(item.getProductionDate())
+                    .expiryDate(item.getExpiryDate())
                     .refType("PUR_RECEIPT")
                     .refId(receipt.getId())
                     .build());
             total = total.add(item.getAmount());
+            MdMaterial material = materialMapper.selectById(item.getMaterialId());
+            totalExTax = totalExTax.add(exTax(item.getAmount(),
+                    material == null ? BigDecimal.ZERO : material.getTaxRate()));
         }
 
+        BigDecimal taxAmount = total.subtract(totalExTax);
         arApService.create("AP", "SUPPLIER", receipt.getSupplierId(), receipt.getSupplierName(),
                 "PUR_RECEIPT", receipt.getId(), receipt.getDocNo(), total, receipt.getReceiptDate(),
-                "采购入库自动挂账");
+                "采购入库自动挂账", totalExTax, taxAmount, true);
 
         receipt.setTotalAmount(total);
+        receipt.setAmountExTax(totalExTax);
+        receipt.setTaxAmount(taxAmount);
         receipt.setStatus(DocStatus.CONFIRMED.name());
         receipt.setConfirmedAt(LocalDateTime.now());
         receiptMapper.updateById(receipt);
 
         refreshOrderStatus(receipt.getOrderId());
+        pluginRegistry.publishConfirmed(com.liteerp.common.plugin.DocumentEvent.of(
+                "PUR_RECEIPT", receipt.getDocNo(), receipt.getId(),
+                receipt.getSupplierId(), total));
         log.info("采购入库完成 docNo={} 应付金额={}", receipt.getDocNo(), total);
     }
 
@@ -326,6 +342,15 @@ public class PurchaseReceiptService {
 
     private BigDecimal nvl(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    /** 按税率把含税金额拆出不含税金额。税率 0 或空时全额视为不含税。 */
+    private BigDecimal exTax(BigDecimal amount, BigDecimal taxRate) {
+        if (amount == null || taxRate == null || taxRate.signum() == 0) {
+            return nvl(amount);
+        }
+        BigDecimal rate = taxRate.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
+        return amount.divide(BigDecimal.ONE.add(rate), 2, RoundingMode.HALF_UP);
     }
 
     /**

@@ -12,6 +12,9 @@
       <el-button text @click="downloadInitTpl">
         <el-icon><Download /></el-icon>期初模板
       </el-button>
+      <el-button @click="exportExcel">
+        <el-icon><Download /></el-icon>导出 Excel
+      </el-button>
       <el-upload
         :show-file-list="false"
         :before-upload="importInit"
@@ -77,7 +80,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { inventoryApi, warehouseApi } from '../../api'
+import { inventoryApi, warehouseApi, exportApi } from '../../api'
 
 const rows = ref([])
 const total = ref(0)
@@ -118,6 +121,15 @@ onMounted(async () => {
 // ---------- 期初建账导入 ----------
 
 const importing = ref(false)
+
+async function exportExcel() {
+  await exportApi.stocks({
+    keyword: query.keyword,
+    warehouseId: query.warehouseId,
+    onlyPositive: query.onlyPositive
+  })
+  ElMessage.success('已开始下载')
+}
 
 function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ({

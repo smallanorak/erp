@@ -118,7 +118,112 @@ export const adjustmentApi = {
     request.post(`/inv/adjustments/${id}/reverse`, null, { params: { reason } })
 }
 
-// ---------- 系统 ----------
+// ---------- 采购退货 ----------
+export const purReturnApi = {
+  page: (params) => request.get('/pur/returns', { params }),
+  detail: (id) => request.get(`/pur/returns/${id}`),
+  draft: (receiptId) => request.get(`/pur/returns/draft/${receiptId}`),
+  save: (data) => request.post('/pur/returns', data),
+  update: (id, data) => request.put(`/pur/returns/${id}`, data),
+  confirm: (id) => request.post(`/pur/returns/${id}/confirm`),
+  reverse: (id, reason) =>
+    request.post(`/pur/returns/${id}/reverse`, null, { params: { reason } }),
+  cancel: (id) => request.post(`/pur/returns/${id}/cancel`),
+  remove: (id) => request.delete(`/pur/returns/${id}`)
+}
+
+// ---------- 销售退货 ----------
+export const salReturnApi = {
+  page: (params) => request.get('/sal/returns', { params }),
+  detail: (id) => request.get(`/sal/returns/${id}`),
+  draft: (shipmentId) => request.get(`/sal/returns/draft/${shipmentId}`),
+  save: (data) => request.post('/sal/returns', data),
+  update: (id, data) => request.put(`/sal/returns/${id}`, data),
+  confirm: (id) => request.post(`/sal/returns/${id}/confirm`),
+  reverse: (id, reason) =>
+    request.post(`/sal/returns/${id}/reverse`, null, { params: { reason } }),
+  cancel: (id) => request.post(`/sal/returns/${id}/cancel`),
+  remove: (id) => request.delete(`/sal/returns/${id}`)
+}
+
+// ---------- 仓库调拨 ----------
+export const transferApi = {
+  page: (params) => request.get('/inv/transfers', { params }),
+  detail: (id) => request.get(`/inv/transfers/${id}`),
+  save: (data) => request.post('/inv/transfers', data),
+  update: (id, data) => request.put(`/inv/transfers/${id}`, data),
+  confirm: (id) => request.post(`/inv/transfers/${id}/confirm`),
+  reverse: (id, reason) =>
+    request.post(`/inv/transfers/${id}/reverse`, null, { params: { reason } }),
+  cancel: (id) => request.post(`/inv/transfers/${id}/cancel`),
+  remove: (id) => request.delete(`/inv/transfers/${id}`)
+}
+
+// ---------- 发票台账 ----------
+export const invoiceApi = {
+  page: (params) => request.get('/fin/invoices', { params }),
+  detail: (id) => request.get(`/fin/invoices/${id}`),
+  save: (data) => request.post('/fin/invoices', data),
+  remove: (id) => request.delete(`/fin/invoices/${id}`),
+  candidates: (id) => request.get(`/fin/invoices/${id}/candidates`),
+  match: (data) => request.post('/fin/invoices/match', data),
+  unmatch: (linkId) => request.post(`/fin/invoices/links/${linkId}/remove`),
+  discrepancies: () => request.get('/fin/invoices/discrepancies')
+}
+
+// ---------- 经营报表 ----------
+export const reportApi = {
+  overview: (params) => request.get('/fin/reports/overview', { params }),
+  grossProfit: (params) => request.get('/fin/reports/gross-profit', { params }),
+  turnover: (params) => request.get('/fin/reports/turnover', { params }),
+  priceTrend: (params) => request.get('/fin/reports/price-trend', { params }),
+  statement: (params) => request.get('/fin/arap/statement', { params })
+}
+
+// ---------- 系统设置与租户 ----------
+export const settingApi = {
+  all: () => request.get('/system/settings'),
+  save: (data) => request.put('/system/settings', data),
+  plugins: () => request.get('/system/plugins')
+}
+
+export const tenantApi = {
+  page: (params) => request.get('/system/tenants', { params }),
+  create: (data) => request.post('/system/tenants', data),
+  status: (id, status) =>
+    request.put(`/system/tenants/${id}/status`, null, { params: { status } }),
+  renew: (id, expireAt) =>
+    request.put(`/system/tenants/${id}/expire`, null, { params: { expireAt } })
+}
+
+// ---------- Excel 导出 ----------
+/** 触发浏览器下载：先拿 blob，再从内存生成 a[download]，避免 window.open 带不上 token */
+export async function downloadExcel(path, params, fileName) {
+  const blob = await request.get(path, { params, responseType: 'blob' })
+  const url = window.URL.createObjectURL(new Blob([blob]))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.URL.revokeObjectURL(url)
+}
+
+export const exportApi = {
+  stocks: (params) => downloadExcel('/inv/stocks/export', params, '库存余额'),
+  txns: (params) => downloadExcel('/inv/txns/export', params, '出入库流水'),
+  batches: (params) => downloadExcel('/inv/batches/export', params, '批次余量'),
+  arap: (params) => downloadExcel('/fin/arap/export', params, '应收应付台账')
+}
+
+// ---------- 批次效期 ----------
+export const batchApi = {
+  list: (params) => request.get('/inv/batches', { params }),
+  expiring: (days = 30) => request.get('/inv/batches/expiring', { params: { days } })
+}
+
+// ---------- 系统（用户 / 角色） ----------
 export const systemApi = {
   users: (params) => request.get('/system/users', { params }),
   saveUser: (data) => request.post('/system/users', data),

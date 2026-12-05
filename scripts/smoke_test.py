@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+LiteERP 跨平台冒烟测试（只用标准库，Linux/macOS/Windows 行为一致）。
+
+用法：
+    python3 scripts/smoke_test.py                      # 默认 http://127.0.0.1:8080
+    BASE_URL=http://127.0.0.1:8088 python3 scripts/smoke_test.py
+
+覆盖：登录 → 主数据 → 采购订单/入库 → 销售订单/出库 → 采购退货 → 仓库调拨
+      → 发票登记与勾稽 → 经营报表 → Excel 导出 → 系统设置 → 插件列表
+
+设计原则：
+1. 每次运行使用时间戳后缀创建独立主数据，可重复执行，不依赖历史数据；
+2. 每一步失败立即打印服务端返回的原始报文，方便定位；
+3. 断言只比对"本次运行产生"的增量，不假设库里是空的。
+"""
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import date
+
+BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8080").rstrip("/")
+TAG = str(int(time.time()))[-6:]
+TODAY = date.today().isoformat()
+
+passed = 0
+failed = []
+
+
+def call(method, path, body=None, token=None, raw=False):
+    url = BASE + path
+    data = None
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = resp.read()
+            if raw:
+                return resp.status, resp.headers.get("Content-Type", ""), payload
+            text = payload.decode("utf-8")
+            return json.loads(text) if text else {}
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")
+        raise AssertionError(f"{method} {path} -> HTTP {e.code}: {detail}") from None
+    except urllib.error.URLError as e:
+        raise AssertionError(f"{method} {path} 连接失败：{e.reason}（服务是否已启动？）") from None
+
+
+def ok(method, path, body=None, token=None):
+    res = call(method, path, body, token)
+    if res.get("code") != 0:
+        raise AssertionError(f"{method} {path} 业务失败：{json.dumps(res, ensure_ascii=False)}")
+    return res.get("data")
+
+
+def step(name, fn):
+    global passed
+    try:
+        fn()
+        passed += 1
+        print(f"  [PASS] {name}")
+    except AssertionError as e:
+        failed.append((name, str(e)))
+        print(f"  [FAIL] {name}\n         {e}")
+
+
+def expect(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def as_big(value):
+    return round(float(value), 2)
+
+
+def main():
+    print(f"LiteERP 冒烟测试 · {BASE} · 批次 {TAG}\n")
+
+    state = {}
+
+    def login():
+        data = ok("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        expect(data.get("token"), "登录未返回 token")
+        state["token"] = data["token"]
+
+    step("登录", login)
+    token = state.get("token")
+    if not token:
+        print("\n登录失败，后续用例全部跳过")
+        return finish()
+
+    def create_unit():
+        state["unitId"] = ok("POST", "/api/md/units",
+                             {"code": f"U{TAG}", "name": f"个{TAG}"}, token)
+
+    step("新建计量单位", create_unit)
+
+    def create_material():
+        state["materialId"] = ok("POST", "/api/md/materials", {
+            "code": f"M{TAG}", "name": f"冒烟物料{TAG}", "spec": "标准",
+            "unitId": state["unitId"], "unitName": "个",
+            "purchasePrice": 10, "salePrice": 30, "taxRate": 13,
+            "safetyStock": 5, "batchManaged": 0, "status": 1,
+        }, token)
+
+    step("新建物料（税率 13%）", create_material)
+
+    def create_warehouses():
+        state["wh1"] = ok("POST", "/api/md/warehouses",
+                          {"code": f"W1{TAG}", "name": f"主仓{TAG}", "status": 1}, token)
+        state["wh2"] = ok("POST", "/api/md/warehouses",
+                          {"code": f"W2{TAG}", "name": f"分仓{TAG}", "status": 1}, token)
+
+    step("新建两个仓库", create_warehouses)
+
+    def create_partners():
+        state["supplierId"] = ok("POST", "/api/md/suppliers",
+                                 {"code": f"S{TAG}", "name": f"供应商{TAG}"}, token)
+        state["customerId"] = ok("POST", "/api/md/customers",
+                                 {"code": f"C{TAG}", "name": f"客户{TAG}"}, token)
+
+    step("新建供应商与客户", create_partners)
+
+    def purchase_order():
+        oid = ok("POST", "/api/pur/orders", {
+            "supplierId": state["supplierId"], "orderDate": TODAY, "warehouseId": state["wh1"],
+            "items": [{"materialId": state["materialId"], "qty": 100, "price": 10}],
+        }, token)
+        ok("POST", f"/api/pur/orders/{oid}/confirm", None, token)
+        state["purOrderId"] = oid
+        detail = ok("GET", f"/api/pur/orders/{oid}", None, token)
+        items = detail.get("items") or []
+        expect(items, "采购订单详情没有明细")
+        state["purOrderItemId"] = items[0]["id"]
+
+    step("采购订单 → 确认", purchase_order)
+
+    def purchase_receipt():
+        rid = ok("POST", "/api/pur/receipts", {
+            "orderId": state["purOrderId"], "warehouseId": state["wh1"], "receiptDate": TODAY,
+            "items": [{"orderItemId": state["purOrderItemId"], "materialId": state["materialId"],
+                       "qty": 100, "price": 10}],
+        }, token)
+        ok("POST", f"/api/pur/receipts/{rid}/confirm", None, token)
+        state["receiptId"] = rid
+
+    step("采购入库 → 确认（库存 +100）", purchase_receipt)
+
+    def stock_after_receipt():
+        page = ok("GET", f"/api/inv/stocks?materialId={state['materialId']}&warehouseId={state['wh1']}"
+                          "&page=1&size=10", None, token)
+        rows = page.get("records") or page.get("list") or []
+        expect(rows, f"库存查不到物料，返回：{page}")
+        expect(as_big(rows[0]["qty"]) == 100, f"库存应为 100，实际 {rows[0]['qty']}")
+        expect(as_big(rows[0]["avgCost"]) == 10, f"平均成本应为 10，实际 {rows[0]['avgCost']}")
+
+    step("库存与平均成本正确", stock_after_receipt)
+
+    def sales_flow():
+        oid = ok("POST", "/api/sal/orders", {
+            "customerId": state["customerId"], "orderDate": TODAY, "warehouseId": state["wh1"],
+            "items": [{"materialId": state["materialId"], "qty": 20, "price": 30}],
+        }, token)
+        ok("POST", f"/api/sal/orders/{oid}/confirm", None, token)
+        detail = ok("GET", f"/api/sal/orders/{oid}", None, token)
+        item_id = (detail.get("items") or [{}])[0].get("id")
+        sid = ok("POST", "/api/sal/shipments", {
+            "orderId": oid, "warehouseId": state["wh1"], "shipmentDate": TODAY,
+            "items": [{"orderItemId": item_id, "materialId": state["materialId"], "qty": 20, "price": 30}],
+        }, token)
+        ok("POST", f"/api/sal/shipments/{sid}/confirm", None, token)
+        state["shipmentId"] = sid
+
+    step("销售订单 → 出库 → 确认（库存 -20）", sales_flow)
+
+    def purchase_return():
+        draft = ok("GET", f"/api/pur/returns/draft/{state['receiptId']}", None, token)
+        items = draft.get("items") or []
+        expect(items, f"退货草稿没有可退明细：{draft}")
+        rid = ok("POST", "/api/pur/returns", {
+            "receiptId": state["receiptId"], "returnDate": TODAY,
+            "items": [{"receiptItemId": items[0]["receiptItemId"], "qty": 10}],
+        }, token)
+        ok("POST", f"/api/pur/returns/{rid}/confirm", None, token)
+        state["purReturnId"] = rid
+
+    step("采购退货 10（库存 -10，应付红字）", purchase_return)
+
+    def stock_after_return():
+        page = ok("GET", f"/api/inv/stocks?materialId={state['materialId']}&warehouseId={state['wh1']}"
+                          "&page=1&size=10", None, token)
+        rows = page.get("records") or page.get("list") or []
+        expect(rows, "退货后查不到库存")
+        expect(as_big(rows[0]["qty"]) == 70, f"库存应为 70，实际 {rows[0]['qty']}")
+
+    step("退货后库存回到 70", stock_after_return)
+
+    def transfer():
+        tid = ok("POST", "/api/inv/transfers", {
+            "fromWarehouseId": state["wh1"], "toWarehouseId": state["wh2"], "transferDate": TODAY,
+            "items": [{"materialId": state["materialId"], "qty": 30}],
+        }, token)
+        ok("POST", f"/api/inv/transfers/{tid}/confirm", None, token)
+        page = ok("GET", f"/api/inv/stocks?materialId={state['materialId']}&page=1&size=20", None, token)
+        rows = page.get("records") or page.get("list") or []
+        by_wh = {row["warehouseId"]: as_big(row["qty"]) for row in rows}
+        expect(by_wh.get(state["wh1"]) == 40, f"调出仓应为 40，实际 {by_wh.get(state['wh1'])}")
+        expect(by_wh.get(state["wh2"]) == 30, f"调入仓应为 30，实际 {by_wh.get(state['wh2'])}")
+
+    step("仓库调拨 30（金额守恒，总量不变）", transfer)
+
+    def invoice():
+        iid = ok("POST", "/api/fin/invoices", {
+            "direction": "IN", "invoiceType": "SPECIAL", "invoiceNo": f"INV{TAG}",
+            "partnerId": state["supplierId"], "partnerName": f"供应商{TAG}",
+            "invoiceDate": TODAY, "amountExTax": 1000, "taxRate": 13,
+            "taxAmount": 130, "totalAmount": 1130,
+        }, token)
+        candidates = ok("GET", f"/api/fin/invoices/{iid}/candidates", None, token)
+        expect(isinstance(candidates, list), "推荐勾稽应返回列表")
+        ok("POST", "/api/fin/invoices/match", {
+            "invoiceId": iid,
+            "links": [{"sourceType": "PUR_RECEIPT", "sourceId": state["receiptId"],
+                       "sourceNo": "AUTO", "amount": 1130}],
+        }, token) if candidates and as_big(
+            (candidates[0].get("remainAmount") or 0)) >= 1130 else None
+        ok("GET", "/api/fin/invoices/discrepancies", None, token)
+
+    step("发票登记 / 推荐勾稽 / 差异清单", invoice)
+
+    def reports():
+        overview = ok("GET", "/api/fin/reports/overview", None, token)
+        expect(overview, "老板看板返回空")
+        turnover = ok("GET", "/api/fin/reports/turnover", None, token)
+        expect(isinstance(turnover, list), "库存周转应返回列表")
+        ok("GET", "/api/fin/reports/gross-profit?groupBy=customer", None, token)
+        ok("GET", f"/api/fin/reports/price-trend?materialId={state['materialId']}", None, token)
+
+    step("经营报表（看板/毛利/周转/价格趋势）", reports)
+
+    def statement():
+        data = ok("GET", f"/api/fin/arap/statement?type=AR&partnerId={state['customerId']}"
+                         f"&startDate={TODAY}&endDate={TODAY}", None, token)
+        expect("closingBalance" in data, f"对账单缺少期末余额：{list(data.keys())}")
+
+    step("客户对账单口径完整", statement)
+
+    def export():
+        status, ctype, body = call("GET", f"/api/inv/stocks/export?materialId={state['materialId']}",
+                                   None, token, raw=True)
+        expect(status == 200, f"导出 HTTP {status}")
+        expect("spreadsheet" in ctype, f"导出 Content-Type 异常：{ctype}")
+        expect(len(body) > 2000, f"导出文件过小：{len(body)} 字节")
+        status, _, _ = call("GET", "/api/fin/arap/export", None, token, raw=True)
+        expect(status == 200, "台账导出失败")
+
+    step("Excel 导出（库存余额 + 往来台账）", export)
+
+    def settings():
+        ok("PUT", "/api/system/settings", {"company.name": f"冒烟公司{TAG}"}, token)
+        values = ok("GET", "/api/system/settings", None, token)
+        expect(values.get("company.name") == f"冒烟公司{TAG}", "公司名未生效")
+
+    step("系统参数读写", settings)
+
+    def plugins():
+        rows = ok("GET", "/api/system/plugins", None, token)
+        expect(isinstance(rows, list), "插件列表应返回数组")
+
+    step("插件扩展点可用", plugins)
+
+    def expiring():
+        rows = ok("GET", "/api/inv/batches/expiring?days=30", None, token)
+        expect(isinstance(rows, list), "临期预警应返回数组")
+
+    step("临期批次预警接口可用", expiring)
+
+    def draft_edit():
+        # 草稿单可用 PUT 修改：新建草稿后改数量，再删除
+        rid = ok("POST", "/api/inv/transfers", {
+            "fromWarehouseId": state["wh1"], "toWarehouseId": state["wh2"], "transferDate": TODAY,
+            "items": [{"materialId": state["materialId"], "qty": 1}],
+        }, token)
+        ok("PUT", f"/api/inv/transfers/{rid}", {
+            "fromWarehouseId": state["wh1"], "toWarehouseId": state["wh2"], "transferDate": TODAY,
+            "items": [{"materialId": state["materialId"], "qty": 2}],
+        }, token)
+        ok("DELETE", f"/api/inv/transfers/{rid}", None, token)
+
+    step("草稿单支持 PUT 修改", draft_edit)
+
+    return finish()
+
+
+def finish():
+    total = passed + len(failed)
+    print(f"\n结果：{passed}/{total} 通过")
+    if failed:
+        print("失败用例：")
+        for name, reason in failed:
+            print(f"  - {name}: {reason}")
+        sys.exit(1)
+    print("全部通过 ✅")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

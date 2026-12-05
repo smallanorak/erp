@@ -8,13 +8,26 @@
       </el-select>
       <el-button @click="load">查询</el-button>
       <div class="spacer"></div>
-      <el-tag type="info" effect="plain">共 {{ rows.length }} 个批次有余量</el-tag>
+      <el-tag v-if="expiring.length" type="danger" effect="plain" style="margin-right: 8px">
+        临期/过期 {{ expiring.length }} 个批次
+      </el-tag>
+      <el-button @click="exportExcel">导出 Excel</el-button>
     </div>
+
+    <el-alert v-if="expiring.length" type="warning" :closable="false" style="margin-bottom: 12px">
+      <template #title>
+        <span v-for="(b, i) in expiring.slice(0, 4)" :key="b.batchNo + b.warehouseId" style="margin-right: 16px">
+          {{ b.materialName }} / {{ b.batchNo }}：{{ b.shelfDays < 0 ? '已过期' : `剩余 ${b.shelfDays} 天` }}
+          <span v-if="i === Math.min(expiring.length, 4) - 1"></span>
+        </span>
+        <span v-if="expiring.length > 4" class="muted">等 {{ expiring.length }} 个</span>
+      </template>
+    </el-alert>
 
     <el-alert type="info" :closable="false" style="margin-bottom: 12px">
       <template #title>
         批次余量由出入库流水实时汇总，没有单独的批次余额表 —— 所以批次账和库存账不存在对不上的可能。
-        已清零的批次不在这里显示，要查某个批次去了哪几张单，去「出入库流水」按批次号筛。
+        效期由物料档案的「保质期天数」在入库时自动推算，也可在入库时直接指定生产日期。
       </template>
     </el-alert>
 
@@ -27,11 +40,21 @@
         </el-table-column>
         <el-table-column prop="warehouseName" label="仓库" width="110" />
         <el-table-column prop="materialCode" label="物料编码" width="120" />
-        <el-table-column prop="materialName" label="物料名称" min-width="170" />
+        <el-table-column prop="materialName" label="物料名称" min-width="160" />
         <el-table-column prop="unitName" label="单位" width="70" />
-        <el-table-column prop="qty" label="批次余量" width="120" align="right">
+        <el-table-column prop="qty" label="批次余量" width="110" align="right">
           <template #default="{ row }">
             <b>{{ num(row.qty) }}</b>
+          </template>
+        </el-table-column>
+        <el-table-column prop="productionDate" label="生产日期" width="120" />
+        <el-table-column prop="expiryDate" label="到期日" width="120" />
+        <el-table-column label="剩余天数" width="120" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.shelfDays === null || row.shelfDays === undefined" size="small" type="info">未设效期</el-tag>
+            <el-tag v-else-if="row.shelfDays < 0" size="small" type="danger">已过期 {{ -row.shelfDays }} 天</el-tag>
+            <el-tag v-else-if="row.shelfDays <= 30" size="small" type="warning">{{ row.shelfDays }} 天</el-tag>
+            <span v-else>{{ row.shelfDays }} 天</span>
           </template>
         </el-table-column>
       </el-table>
@@ -43,9 +66,11 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { inventoryApi, warehouseApi } from '../../api'
+import { ElMessage } from 'element-plus'
+import { inventoryApi, warehouseApi, exportApi, batchApi } from '../../api'
 
 const rows = ref([])
+const expiring = ref([])
 const loading = ref(false)
 const warehouses = ref([])
 const query = reactive({ keyword: '', warehouseId: null })
@@ -61,9 +86,18 @@ async function load() {
       keyword: query.keyword || undefined,
       warehouseId: query.warehouseId || undefined
     })
+    expiring.value = (await batchApi.expiring(30)) || []
   } finally {
     loading.value = false
   }
+}
+
+async function exportExcel() {
+  await exportApi.batches({
+    keyword: query.keyword || undefined,
+    warehouseId: query.warehouseId || undefined
+  })
+  ElMessage.success('已开始下载')
 }
 
 onMounted(async () => {

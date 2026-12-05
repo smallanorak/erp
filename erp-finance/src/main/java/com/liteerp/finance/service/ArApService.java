@@ -42,7 +42,25 @@ public class ArApService {
     public FinArAp create(String type, String partnerType, Long partnerId, String partnerName,
                           String sourceType, Long sourceId, String sourceNo,
                           BigDecimal amount, LocalDate bizDate, String remark) {
-        if (amount == null || amount.signum() <= 0) {
+        return create(type, partnerType, partnerId, partnerName, sourceType, sourceId, sourceNo,
+                amount, bizDate, remark, null, null, true);
+    }
+
+    /**
+     * 生成往来账，支持价税分离与红字（负金额）。
+     *
+     * <p>退货产生的是红字往来：金额为负、余额为负，汇总时自然抵减原应付/应收。
+     * 不采用"冲减原单余额"的做法，是因为前者能被逐笔追溯（这张退货单抵了多少），
+     * 后者会把原单金额改小，账上就再也说不出"当初记了多少"。</p>
+     */
+    public FinArAp create(String type, String partnerType, Long partnerId, String partnerName,
+                          String sourceType, Long sourceId, String sourceNo,
+                          BigDecimal amount, LocalDate bizDate, String remark,
+                          BigDecimal amountExTax, BigDecimal taxAmount, boolean positiveOnly) {
+        if (amount == null || amount.signum() == 0) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "往来金额不能为 0");
+        }
+        if (positiveOnly && amount.signum() < 0) {
             throw BizException.of(ErrorCode.PARAM_ERROR, "往来金额必须大于 0");
         }
         FinArAp arAp = new FinArAp();
@@ -57,6 +75,8 @@ public class ArApService {
         arAp.setAmount(amount);
         arAp.setSettledAmount(BigDecimal.ZERO);
         arAp.setBalance(amount);
+        arAp.setAmountExTax(amountExTax);
+        arAp.setTaxAmount(taxAmount);
         arAp.setStatus("OPEN");
         arAp.setBizDate(bizDate == null ? LocalDate.now() : bizDate);
         // MVP 统一 30 天账期，后续可由客户/供应商档案覆盖
@@ -64,6 +84,17 @@ public class ArApService {
         arAp.setRemark(remark);
         arApMapper.insert(arAp);
         return arAp;
+    }
+
+    /**
+     * 退货专用：生成红字往来账（金额为负）。
+     */
+    public FinArAp createCredit(String type, String partnerType, Long partnerId, String partnerName,
+                                String sourceType, Long sourceId, String sourceNo,
+                                BigDecimal positiveAmount, LocalDate bizDate, String remark) {
+        BigDecimal negative = positiveAmount == null ? BigDecimal.ZERO : positiveAmount.negate();
+        return create(type, partnerType, partnerId, partnerName, sourceType, sourceId, sourceNo,
+                negative, bizDate, remark, null, null, false);
     }
 
     /**
@@ -117,6 +148,42 @@ public class ArApService {
         }
         wrapper.orderByDesc("biz_date").orderByDesc("created_at");
         return PageResult.of(arApMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
+    }
+
+    /**
+     * 台账导出（不分页，上限 5 万行）。
+     */
+    public List<List<Object>> exportRows(ArApQuery query) {
+        QueryWrapper<FinArAp> wrapper = new QueryWrapper<>();
+        if (StringUtils.hasText(query.getType())) {
+            wrapper.eq("type", query.getType());
+        }
+        if (StringUtils.hasText(query.getStatus())) {
+            wrapper.eq("status", query.getStatus());
+        }
+        if (query.getPartnerId() != null) {
+            wrapper.eq("partner_id", query.getPartnerId());
+        }
+        if (StringUtils.hasText(query.getKeyword())) {
+            String kw = query.getKeyword().trim();
+            wrapper.and(w -> w.like("doc_no", kw).or().like("partner_name", kw).or().like("source_no", kw));
+        }
+        wrapper.orderByDesc("biz_date").orderByDesc("created_at").last("limit 50000");
+        List<FinArAp> list = arApMapper.selectList(wrapper);
+        List<List<Object>> rows = new java.util.ArrayList<>();
+        for (FinArAp item : list) {
+            rows.add(java.util.Arrays.asList(
+                    item.getDocNo(), item.getType(), item.getPartnerName(), item.getSourceNo(),
+                    item.getAmount() == null ? "" : item.getAmount(),
+                    item.getAmountExTax() == null ? "" : item.getAmountExTax(),
+                    item.getTaxAmount() == null ? "" : item.getTaxAmount(),
+                    item.getSettledAmount() == null ? "" : item.getSettledAmount(),
+                    item.getBalance() == null ? "" : item.getBalance(),
+                    item.getStatus(),
+                    item.getBizDate() == null ? "" : item.getBizDate().toString(),
+                    item.getDueDate() == null ? "" : item.getDueDate().toString()));
+        }
+        return rows;
     }
 
     /**

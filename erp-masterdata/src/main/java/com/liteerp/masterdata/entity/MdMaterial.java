@@ -51,6 +51,12 @@ public class MdMaterial extends BaseEntity implements CodedEntity {
     @Schema(description = "是否启用批次管理 1 启用 / 0 不启用；启用后入出库必须带批次号")
     private Integer batchManaged;
 
+    /** 默认税率（%），用于价税分离；0 表示免税 */
+    private BigDecimal taxRate;
+
+    /** 保质期天数，0 表示不管效期；启用后入库需录生产日期并自动推算到期日 */
+    private Integer shelfLifeDays;
+
     @Schema(description = "1 启用 / 0 停用")
     private Integer status;
 

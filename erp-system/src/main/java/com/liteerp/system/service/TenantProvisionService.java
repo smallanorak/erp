@@ -1,0 +1,197 @@
+package com.liteerp.system.service;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 租户开通与初始化。
+ *
+ * <p>一个租户被创建出来，必须同时具备：内置角色、角色默认授权、一个能登录的管理员。
+ * 少任何一样，"开通"就是一句空话——用户登录进去看到空白菜单，比登录失败更糟。</p>
+ *
+ * <p>默认授权矩阵按真实岗位切：仓管能出入库但不能核销，会计能核销但不能改档案，
+ * 采购员看不到往来账。红冲默认只给管理员，因为它是"撤销一张已经动过库存的单据"。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TenantProvisionService {
+
+    /** 管理员默认拿到全部权限码。新增权限码时只改这一处。 */
+    private static final List<String> ADMIN_PERMISSIONS = List.of(
+            "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:sales",
+            "menu:inventory", "menu:finance", "menu:system",
+            "md:edit", "pur:order", "pur:receipt", "pur:reverse", "pur:return",
+            "sal:order", "sal:shipment", "sal:reverse", "sal:return",
+            "inv:view", "inv:adjust", "inv:transfer",
+            "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
+            "rpt:view", "sys:user", "sys:role", "sys:audit", "sys:setting", "sys:tenant");
+
+    private static final record RoleTemplate(String code, String name, String remark, List<String> permissions) {
+    }
+
+    private static final List<RoleTemplate> ROLE_TEMPLATES = List.of(
+            new RoleTemplate("ADMIN", "系统管理员", "全部权限", ADMIN_PERMISSIONS),
+            new RoleTemplate("PURCHASER", "采购员", "采购、供应商", List.of(
+                    "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:inventory",
+                    "md:edit", "pur:order", "pur:receipt", "pur:return", "inv:view", "rpt:view")),
+            new RoleTemplate("SALES", "销售员", "销售、客户", List.of(
+                    "menu:dashboard", "menu:masterdata", "menu:sales", "menu:inventory",
+                    "md:edit", "sal:order", "sal:shipment", "sal:return", "inv:view", "fin:view", "rpt:view")),
+            new RoleTemplate("WAREHOUSE", "仓管员", "库存、出入库", List.of(
+                    "menu:dashboard", "menu:purchase", "menu:sales", "menu:inventory",
+                    "pur:receipt", "sal:shipment", "inv:view", "inv:adjust", "inv:transfer")),
+            new RoleTemplate("FINANCE", "财务", "往来账、收付款、发票", List.of(
+                    "menu:dashboard", "menu:masterdata", "menu:finance", "menu:inventory",
+                    "md:edit", "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
+                    "inv:view", "rpt:view")));
+
+    private final JdbcTemplate jdbcTemplate;
+    private final PasswordEncoder passwordEncoder;
+
+    /**
+     * 保证某个租户具备内置角色与默认授权。可重复执行：
+     * 角色已存在的跳过，管理员权限只做"补齐"，不覆盖手工调整。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void ensureBase(long tenantId) {
+        ensureRoles(tenantId);
+        ensureRolePermissions(tenantId);
+    }
+
+    /**
+     * 开通新租户：写 sys_tenant、内置角色、默认授权、管理员账号。
+     *
+     * @return 新租户 id
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Long provision(String code, String name, String plan, String contactName, String contactPhone,
+                          String adminUsername, String adminPassword) {
+        Long exists = jdbcTemplate.queryForObject(
+                "select count(1) from sys_tenant where code = ?", Long.class, code);
+        if (exists != null && exists > 0) {
+            throw com.liteerp.common.exception.BizException.of(
+                    com.liteerp.common.exception.ErrorCode.PARAM_ERROR, "租户编码已存在：" + code);
+        }
+        Long tenantId = nextId("sys_tenant");
+        jdbcTemplate.update("""
+                        insert into sys_tenant(id, code, name, status, plan, contact_name, contact_phone,
+                                               created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,?,?,?,0)
+                        """,
+                tenantId, code, name, 1, plan == null ? "STANDARD" : plan, contactName, contactPhone,
+                LocalDateTime.now(), LocalDateTime.now());
+
+        ensureBase(tenantId);
+        ensureAdmin(tenantId, adminUsername, adminPassword);
+        log.info("已开通租户 {}（id={}，管理员 {}）", code, tenantId, adminUsername);
+        return tenantId;
+    }
+
+    private void ensureRoles(long tenantId) {
+        for (RoleTemplate template : ROLE_TEMPLATES) {
+            Long count = jdbcTemplate.queryForObject(
+                    "select count(1) from sys_role where tenant_id = ? and code = ?",
+                    Long.class, tenantId, template.code());
+            if (count != null && count > 0) {
+                continue;
+            }
+            jdbcTemplate.update("""
+                            insert into sys_role(id, tenant_id, code, name, remark, created_at, updated_at, deleted)
+                            values(?,?,?,?,?,?,?,0)
+                            """,
+                    nextId("sys_role"), tenantId, template.code(), template.name(), template.remark(),
+                    LocalDateTime.now(), LocalDateTime.now());
+        }
+    }
+
+    private void ensureRolePermissions(long tenantId) {
+        for (RoleTemplate template : ROLE_TEMPLATES) {
+            List<Long> roleIds = jdbcTemplate.query(
+                    "select id from sys_role where tenant_id = ? and code = ? and deleted = 0",
+                    (rs, i) -> rs.getLong(1), tenantId, template.code());
+            if (roleIds.isEmpty()) {
+                continue;
+            }
+            Long roleId = roleIds.get(0);
+
+            // 非管理员角色：只在"从未授权"时灌默认值，绝不复原管理员手工删掉的权限。
+            if (!"ADMIN".equals(template.code())) {
+                Long granted = jdbcTemplate.queryForObject(
+                        "select count(1) from sys_role_permission where tenant_id = ? and role_id = ? and deleted = 0",
+                        Long.class, tenantId, roleId);
+                if (granted != null && granted > 0) {
+                    continue;
+                }
+            }
+
+            int added = 0;
+            for (String code : template.permissions()) {
+                List<Long> permIds = jdbcTemplate.query(
+                        "select id from sys_permission where tenant_id = ? and code = ? and deleted = 0",
+                        (rs, i) -> rs.getLong(1), tenantId, code);
+                if (permIds.isEmpty()) {
+                    log.warn("权限码 {} 不存在，跳过（迁移可能未执行到最新版本）", code);
+                    continue;
+                }
+                Long owned = jdbcTemplate.queryForObject("""
+                                select count(1) from sys_role_permission
+                                where tenant_id = ? and role_id = ? and permission_id = ? and deleted = 0
+                                """, Long.class, tenantId, roleId, permIds.get(0));
+                if (owned != null && owned > 0) {
+                    continue;
+                }
+                jdbcTemplate.update("""
+                                insert into sys_role_permission(id, tenant_id, role_id, permission_id,
+                                                               created_at, updated_at, deleted)
+                                values(?,?,?,?,?,?,0)
+                                """,
+                        nextId("sys_role_permission"), tenantId, roleId, permIds.get(0),
+                        LocalDateTime.now(), LocalDateTime.now());
+                added++;
+            }
+            if (added > 0) {
+                log.info("租户 {} 角色 {} 补充 {} 项授权", tenantId, template.code(), added);
+            }
+        }
+    }
+
+    private void ensureAdmin(long tenantId, String username, String rawPassword) {
+        String name = username == null || username.isBlank() ? "admin" : username.trim();
+        Long count = jdbcTemplate.queryForObject(
+                "select count(1) from sys_user where tenant_id = ? and username = ?", Long.class, tenantId, name);
+        if (count != null && count > 0) {
+            return;
+        }
+        String password = rawPassword == null || rawPassword.isBlank() ? "admin123" : rawPassword;
+        Long userId = nextId("sys_user");
+        jdbcTemplate.update("""
+                        insert into sys_user(id, tenant_id, username, password, real_name, status, is_admin,
+                                             created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,?,?,?,0)
+                        """,
+                userId, tenantId, name, passwordEncoder.encode(password), "系统管理员", 1, 1,
+                LocalDateTime.now(), LocalDateTime.now());
+
+        Long adminRoleId = jdbcTemplate.queryForObject(
+                "select id from sys_role where tenant_id = ? and code = 'ADMIN'", Long.class, tenantId);
+        jdbcTemplate.update("""
+                        insert into sys_user_role(id, tenant_id, user_id, role_id, created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,0)
+                        """,
+                nextId("sys_user_role"), tenantId, userId, adminRoleId,
+                LocalDateTime.now(), LocalDateTime.now());
+    }
+
+    private Long nextId(String table) {
+        Long max = jdbcTemplate.queryForObject("select coalesce(max(id), 0) from " + table, Long.class);
+        return (max == null ? 0L : max) + 1;
+    }
+}

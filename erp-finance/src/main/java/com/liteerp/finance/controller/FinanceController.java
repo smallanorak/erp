@@ -8,12 +8,17 @@ import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.finance.dto.SettlementRequest;
 import com.liteerp.finance.entity.FinArAp;
+import com.liteerp.finance.entity.FinInvoice;
 import com.liteerp.finance.entity.FinSettlement;
 import com.liteerp.finance.entity.FinSettlementItem;
 import com.liteerp.finance.service.ArApService;
+import com.liteerp.finance.service.InvoiceService;
 import com.liteerp.finance.service.OpeningArApService;
+import com.liteerp.finance.service.ReportService;
 import com.liteerp.finance.service.SettlementService;
+import com.liteerp.finance.service.StatementService;
 import com.liteerp.framework.audit.AuditLog;
+import com.liteerp.framework.excel.ExcelExporter;
 import com.liteerp.framework.excel.ExcelUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -45,6 +50,9 @@ public class FinanceController {
     private final ArApService arApService;
     private final SettlementService settlementService;
     private final OpeningArApService openingService;
+    private final InvoiceService invoiceService;
+    private final ReportService reportService;
+    private final StatementService statementService;
 
     @Operation(summary = "应收应付分页")
     @GetMapping("/arap")
@@ -132,5 +140,119 @@ public class FinanceController {
     @GetMapping("/settlements/{id}/items")
     public Result<List<FinSettlementItem>> items(@PathVariable Long id) {
         return Result.ok(settlementService.itemsOf(id));
+    }
+
+    // ---------------- 对账单 ----------------
+
+    @Operation(summary = "导出应收应付台账")
+    @GetMapping("/arap/export")
+    public void exportArAp(ArApService.ArApQuery query, HttpServletResponse response) {
+        ExcelExporter.send(response, "应收应付台账", "台账",
+                List.of("单号", "类型", "往来单位", "来源单号", "价税合计", "不含税", "税额",
+                        "已核销", "未结余额", "状态", "业务日期", "到期日"),
+                arApService.exportRows(query));
+    }
+
+    @Operation(summary = "客户/供应商对账单")
+    @GetMapping("/arap/statement")
+    public Result<Map<String, Object>> statement(@RequestParam(defaultValue = "AR") String type,
+                                                 @RequestParam Long partnerId,
+                                                 @RequestParam(required = false) String startDate,
+                                                 @RequestParam(required = false) String endDate) {
+        return Result.ok(statementService.statement(type, partnerId, startDate, endDate));
+    }
+
+    // ---------------- 发票台账 ----------------
+
+    @Operation(summary = "发票分页")
+    @GetMapping("/invoices")
+    public Result<PageResult<FinInvoice>> invoices(InvoiceService.InvoiceQuery query) {
+        return Result.ok(invoiceService.page(query));
+    }
+
+    @Operation(summary = "发票详情（含勾稽明细）")
+    @GetMapping("/invoices/{id}")
+    public Result<Map<String, Object>> invoiceDetail(@PathVariable Long id) {
+        return Result.ok(invoiceService.detail(id));
+    }
+
+    @Operation(summary = "登记发票")
+    @PostMapping("/invoices")
+    @PreAuthorize("hasAuthority('fin:invoice')")
+    @AuditLog(module = "财务", action = "登记发票")
+    public Result<Long> saveInvoice(@RequestBody InvoiceService.InvoiceRequest request) {
+        return Result.ok(invoiceService.save(request));
+    }
+
+    @Operation(summary = "删除发票")
+    @org.springframework.web.bind.annotation.DeleteMapping("/invoices/{id}")
+    @PreAuthorize("hasAuthority('fin:invoice')")
+    @AuditLog(module = "财务", action = "删除发票")
+    public Result<Void> deleteInvoice(@PathVariable Long id) {
+        invoiceService.delete(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "可勾稽单据推荐")
+    @GetMapping("/invoices/{id}/candidates")
+    public Result<List<Map<String, Object>>> invoiceCandidates(@PathVariable Long id) {
+        return Result.ok(invoiceService.candidates(id));
+    }
+
+    @Operation(summary = "票单勾稽")
+    @PostMapping("/invoices/match")
+    @PreAuthorize("hasAuthority('fin:invoice')")
+    @AuditLog(module = "财务", action = "票单勾稽")
+    public Result<Void> matchInvoice(@RequestBody InvoiceService.MatchRequest request) {
+        invoiceService.match(request);
+        return Result.ok();
+    }
+
+    @Operation(summary = "取消勾稽")
+    @PostMapping("/invoices/links/{linkId}/remove")
+    @PreAuthorize("hasAuthority('fin:invoice')")
+    @AuditLog(module = "财务", action = "取消票单勾稽")
+    public Result<Void> unmatchInvoice(@PathVariable Long linkId) {
+        invoiceService.unmatch(linkId);
+        return Result.ok();
+    }
+
+    @Operation(summary = "差异清单（未开票单据 / 未对单发票）")
+    @GetMapping("/invoices/discrepancies")
+    public Result<Map<String, Object>> invoiceDiscrepancies() {
+        return Result.ok(invoiceService.discrepancies());
+    }
+
+    // ---------------- 经营报表 ----------------
+
+    @Operation(summary = "老板看板：销售额 / 毛利 / 应收应付 / 库存")
+    @GetMapping("/reports/overview")
+    public Result<Map<String, Object>> reportOverview(@RequestParam(required = false) String startDate,
+                                                      @RequestParam(required = false) String endDate) {
+        return Result.ok(reportService.overview(startDate, endDate));
+    }
+
+    @Operation(summary = "毛利报表（按客户 / 物料）")
+    @GetMapping("/reports/gross-profit")
+    public Result<List<Map<String, Object>>> grossProfit(
+            @RequestParam(defaultValue = "customer") String groupBy,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return Result.ok(reportService.grossProfit(groupBy, startDate, endDate));
+    }
+
+    @Operation(summary = "库存周转")
+    @GetMapping("/reports/turnover")
+    public Result<List<Map<String, Object>>> turnover(@RequestParam(required = false) String startDate,
+                                                      @RequestParam(required = false) String endDate) {
+        return Result.ok(reportService.inventoryTurnover(startDate, endDate));
+    }
+
+    @Operation(summary = "采购价格趋势")
+    @GetMapping("/reports/price-trend")
+    public Result<List<Map<String, Object>>> priceTrend(@RequestParam(required = false) Long materialId,
+                                                        @RequestParam(required = false) String startDate,
+                                                        @RequestParam(required = false) String endDate) {
+        return Result.ok(reportService.priceTrend(materialId, startDate, endDate));
     }
 }

@@ -47,5 +47,11 @@ public class PurchaseReceiptRequest {
 
         @Schema(description = "批次号，物料启用批次管理时必填")
         private String batchNo;
+
+        @Schema(description = "生产日期，留空按物料保质期从入库日推算")
+        private LocalDate productionDate;
+
+        @Schema(description = "到期日，留空由生产日期 + 保质期推算")
+        private LocalDate expiryDate;
     }
 }

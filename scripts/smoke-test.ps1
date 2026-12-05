@@ -1,6 +1,13 @@
-# LiteERP 端到端冒烟测试
+# LiteERP 端到端冒烟测试（Windows PowerShell 版，历史脚本）
+#
 # 覆盖：登录 → 采购下单 → 入库 → 库存 → 应付 → 销售下单 → 出库 → 应收 → 收款核销
 # 用法：pwsh ./scripts/smoke-test.ps1 -BaseUrl http://127.0.0.1:8080
+#
+# ⚠ 自 v1.4.0 起请改用跨平台的 scripts/smoke_test.py：
+#    - 纯标准库，Linux/macOS/Windows 行为一致，CI 里也能跑
+#    - 覆盖退货、调拨、发票勾稽、报表、导出、参数、插件、临期预警、草稿 PUT（共 20 步）
+#   本脚本保留是因为它比 Python 版多测了「反核销」「超卖拦截」「Excel 批量导入」几段，
+#   暂时保留作为补充回归，新功能不要再往这里加用例。
 
 param(
     [string]$BaseUrl = "http://127.0.0.1:8088",

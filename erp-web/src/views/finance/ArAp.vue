@@ -63,12 +63,12 @@
             <el-tag :type="statusType(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right" align="center">
+        <el-table-column label="操作" width="170" fixed="right" align="center">
           <template #default="{ row }">
             <el-button v-if="row.status !== 'SETTLED' && can('fin:settle')" link type="primary" @click="openSettle(row)">
               {{ type === 'AR' ? '收款' : '付款' }}
             </el-button>
-            <span v-else class="muted">已结清</span>
+            <el-button link type="primary" @click="printStatement(row)">对账单</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -210,6 +210,15 @@ function openSettle(row) {
   settleForm.method = 'BANK'
   settleForm.remark = ''
   settleVisible.value = true
+}
+
+/** 对账单按"往来单位"出，不是按单条台账出——所以要带 partnerId 而不是行 id */
+function printStatement(row) {
+  if (!row.partnerId) {
+    return ElMessage.warning('该台账没有关联往来单位，无法生成对账单')
+  }
+  const url = `${location.origin}${location.pathname}#/print/statement/${row.partnerId}?type=${type.value}`
+  window.open(url, '_blank')
 }
 
 async function submitSettle() {

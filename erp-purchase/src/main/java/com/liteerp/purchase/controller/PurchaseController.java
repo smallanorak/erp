@@ -10,8 +10,10 @@ import com.liteerp.purchase.dto.PurchaseReceiptDetail;
 import com.liteerp.purchase.dto.PurchaseReceiptRequest;
 import com.liteerp.purchase.entity.PurOrder;
 import com.liteerp.purchase.entity.PurReceipt;
+import com.liteerp.purchase.entity.PurReturn;
 import com.liteerp.purchase.service.PurchaseOrderService;
 import com.liteerp.purchase.service.PurchaseReceiptService;
+import com.liteerp.purchase.service.PurReturnService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -41,6 +44,7 @@ public class PurchaseController {
 
     private final PurchaseOrderService orderService;
     private final PurchaseReceiptService receiptService;
+    private final PurReturnService returnService;
 
     // ---------------- 采购订单 ----------------
 
@@ -62,6 +66,16 @@ public class PurchaseController {
     @PreAuthorize("hasAuthority('pur:order')")
     @AuditLog(module = "采购", action = "保存采购订单")
     public Result<Long> saveOrder(@Valid @RequestBody PurchaseOrderRequest request) {
+        return Result.ok(orderService.save(request));
+    }
+
+    @Operation(summary = "修改采购订单（仅草稿）")
+    @PutMapping("/orders/{id}")
+    @PreAuthorize("hasAuthority('pur:order')")
+    @AuditLog(module = "采购", action = "修改采购订单")
+    public Result<Long> updateOrder(@PathVariable Long id,
+                                    @Valid @RequestBody PurchaseOrderRequest request) {
+        request.setId(id);
         return Result.ok(orderService.save(request));
     }
 
@@ -124,6 +138,16 @@ public class PurchaseController {
         return Result.ok(receiptService.save(request));
     }
 
+    @Operation(summary = "修改采购入库单（仅草稿）")
+    @PutMapping("/receipts/{id}")
+    @PreAuthorize("hasAuthority('pur:receipt')")
+    @AuditLog(module = "采购", action = "修改入库单")
+    public Result<Long> updateReceipt(@PathVariable Long id,
+                                      @Valid @RequestBody PurchaseReceiptRequest request) {
+        request.setId(id);
+        return Result.ok(receiptService.save(request));
+    }
+
     @Operation(summary = "确认入库（联动库存与应付）")
     @PostMapping("/receipts/{id}/confirm")
     @PreAuthorize("hasAuthority('pur:receipt')")
@@ -158,6 +182,82 @@ public class PurchaseController {
     @AuditLog(module = "采购", action = "删除入库单")
     public Result<Void> deleteReceipt(@PathVariable Long id) {
         receiptService.delete(id);
+        return Result.ok();
+    }
+
+    // ---------------- 采购退货 ----------------
+
+    @Operation(summary = "退货单分页")
+    @GetMapping("/returns")
+    public Result<PageResult<PurReturn>> returns(PageQuery query,
+                                                 @RequestParam(required = false) String status) {
+        return Result.ok(returnService.page(query, status));
+    }
+
+    @Operation(summary = "退货单详情")
+    @GetMapping("/returns/{id}")
+    public Result<PurReturnService.ReturnDetail> returnDetail(@PathVariable Long id) {
+        return Result.ok(returnService.detail(id));
+    }
+
+    @Operation(summary = "按原入库单生成退货草稿（带出可退数量）")
+    @GetMapping("/returns/draft/{receiptId}")
+    public Result<PurReturnService.ReturnDetail> returnDraft(@PathVariable Long receiptId) {
+        return Result.ok(returnService.draftFromReceipt(receiptId));
+    }
+
+    @Operation(summary = "保存退货单（草稿）")
+    @PostMapping("/returns")
+    @PreAuthorize("hasAuthority('pur:return')")
+    @AuditLog(module = "采购", action = "保存退货单")
+    public Result<Long> saveReturn(@RequestBody PurReturnService.ReturnRequest request) {
+        return Result.ok(returnService.save(request));
+    }
+
+    @Operation(summary = "修改采购退货单（仅草稿）")
+    @PutMapping("/returns/{id}")
+    @PreAuthorize("hasAuthority('pur:return')")
+    @AuditLog(module = "采购", action = "修改退货单")
+    public Result<Long> updateReturn(@PathVariable Long id,
+                                     @RequestBody PurReturnService.ReturnRequest request) {
+        request.setId(id);
+        return Result.ok(returnService.save(request));
+    }
+
+    @Operation(summary = "确认退货（扣减库存 + 冲减应付）")
+    @PostMapping("/returns/{id}/confirm")
+    @PreAuthorize("hasAuthority('pur:return')")
+    @AuditLog(module = "采购", action = "确认退货")
+    public Result<Void> confirmReturn(@PathVariable Long id) {
+        returnService.confirm(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "红冲退货单")
+    @PostMapping("/returns/{id}/reverse")
+    @PreAuthorize("hasAuthority('pur:reverse')")
+    @AuditLog(module = "采购", action = "红冲退货单")
+    public Result<Void> reverseReturn(@PathVariable Long id,
+                                      @RequestParam(required = false) String reason) {
+        returnService.reverse(id, reason);
+        return Result.ok();
+    }
+
+    @Operation(summary = "作废退货单")
+    @PostMapping("/returns/{id}/cancel")
+    @PreAuthorize("hasAuthority('pur:return')")
+    @AuditLog(module = "采购", action = "作废退货单")
+    public Result<Void> cancelReturn(@PathVariable Long id) {
+        returnService.cancel(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "删除退货单")
+    @DeleteMapping("/returns/{id}")
+    @PreAuthorize("hasAuthority('pur:return')")
+    @AuditLog(module = "采购", action = "删除退货单")
+    public Result<Void> deleteReturn(@PathVariable Long id) {
+        returnService.delete(id);
         return Result.ok();
     }
 }

@@ -31,4 +31,10 @@ public class StockChangeCommand {
      * 不指明就没法追溯，那批次管理就成了一句空话。
      */
     private String batchNo;
+
+    /** 生产日期；不填则按物料保质期从入库日推算 */
+    private java.time.LocalDate productionDate;
+
+    /** 到期日；不填则由生产日 + 物料保质期推算 */
+    private java.time.LocalDate expiryDate;
 }

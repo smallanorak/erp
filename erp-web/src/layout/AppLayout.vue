@@ -38,6 +38,7 @@
           </template>
           <el-menu-item index="/pur/orders">采购订单</el-menu-item>
           <el-menu-item index="/pur/receipts">采购入库</el-menu-item>
+          <el-menu-item index="/pur/returns">采购退货</el-menu-item>
         </el-sub-menu>
 
         <el-sub-menu index="sal" v-if="userStore.can('menu:sales')">
@@ -47,6 +48,7 @@
           </template>
           <el-menu-item index="/sal/orders">销售订单</el-menu-item>
           <el-menu-item index="/sal/shipments">销售出库</el-menu-item>
+          <el-menu-item index="/sal/returns">销售退货</el-menu-item>
         </el-sub-menu>
 
         <el-sub-menu index="inv" v-if="userStore.can('menu:inventory')">
@@ -58,6 +60,7 @@
           <el-menu-item index="/inv/batches">批次余量</el-menu-item>
           <el-menu-item index="/inv/txns">出入库流水</el-menu-item>
           <el-menu-item index="/inv/adjustments">库存调整</el-menu-item>
+          <el-menu-item index="/inv/transfers">仓库调拨</el-menu-item>
         </el-sub-menu>
 
         <el-sub-menu index="fin" v-if="userStore.can('menu:finance')">
@@ -67,6 +70,8 @@
           </template>
           <el-menu-item index="/fin/arap">应收应付</el-menu-item>
           <el-menu-item index="/fin/settlements">收付款单</el-menu-item>
+          <el-menu-item index="/fin/invoices">发票台账</el-menu-item>
+          <el-menu-item index="/fin/reports" v-if="userStore.can('rpt:view')">经营报表</el-menu-item>
         </el-sub-menu>
 
         <el-sub-menu index="sys" v-if="userStore.can('menu:system')">
@@ -77,6 +82,8 @@
           <el-menu-item index="/system/users" v-if="userStore.can('sys:user')">用户管理</el-menu-item>
           <el-menu-item index="/system/roles" v-if="userStore.can('sys:role')">角色权限</el-menu-item>
           <el-menu-item index="/system/audit" v-if="userStore.can('sys:audit')">审计日志</el-menu-item>
+          <el-menu-item index="/system/settings" v-if="userStore.can('sys:setting')">系统设置</el-menu-item>
+          <el-menu-item index="/system/tenants" v-if="userStore.can('sys:tenant')">租户管理</el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>

@@ -33,6 +33,11 @@ public class PurReceipt extends BaseEntity {
     private String status;
 
     private BigDecimal totalAmount;
+
+    /** 价税分离：不含税金额与税额（totalAmount 为价税合计） */
+    private BigDecimal amountExTax;
+    private BigDecimal taxAmount;
+
     private String remark;
     private LocalDateTime confirmedAt;
 

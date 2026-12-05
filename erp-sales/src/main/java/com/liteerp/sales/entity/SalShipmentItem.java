@@ -27,4 +27,7 @@ public class SalShipmentItem extends BaseEntity {
     private BigDecimal price;
     private BigDecimal amount;
     private BigDecimal costAmount;
+
+    /** 已退货数量：累计值，退货确认时回写 */
+    private BigDecimal returnedQty;
 }

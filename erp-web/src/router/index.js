@@ -26,21 +26,28 @@ const routes = [
 
       { path: 'pur/orders', name: 'purOrders', component: () => import('../views/purchase/PurchaseOrders.vue'), meta: { title: '采购订单', perm: 'menu:purchase' } },
       { path: 'pur/receipts', name: 'purReceipts', component: () => import('../views/purchase/PurchaseReceipts.vue'), meta: { title: '采购入库', perm: 'menu:purchase' } },
+      { path: 'pur/returns', name: 'purReturns', component: () => import('../views/purchase/PurchaseReturns.vue'), meta: { title: '采购退货', perm: 'menu:purchase' } },
 
       { path: 'sal/orders', name: 'salOrders', component: () => import('../views/sales/SalesOrders.vue'), meta: { title: '销售订单', perm: 'menu:sales' } },
       { path: 'sal/shipments', name: 'salShipments', component: () => import('../views/sales/SalesShipments.vue'), meta: { title: '销售出库', perm: 'menu:sales' } },
+      { path: 'sal/returns', name: 'salReturns', component: () => import('../views/sales/SalesReturns.vue'), meta: { title: '销售退货', perm: 'menu:sales' } },
 
       { path: 'inv/stocks', name: 'stocks', component: () => import('../views/inventory/Stocks.vue'), meta: { title: '库存余额', perm: 'menu:inventory' } },
       { path: 'inv/batches', name: 'batches', component: () => import('../views/inventory/Batches.vue'), meta: { title: '批次余量', perm: 'menu:inventory' } },
       { path: 'inv/txns', name: 'txns', component: () => import('../views/inventory/Txns.vue'), meta: { title: '出入库流水', perm: 'menu:inventory' } },
       { path: 'inv/adjustments', name: 'adjustments', component: () => import('../views/inventory/Adjustments.vue'), meta: { title: '库存调整', perm: 'menu:inventory' } },
+      { path: 'inv/transfers', name: 'transfers', component: () => import('../views/inventory/Transfers.vue'), meta: { title: '仓库调拨', perm: 'menu:inventory' } },
 
       { path: 'fin/arap', name: 'arap', component: () => import('../views/finance/ArAp.vue'), meta: { title: '应收应付', perm: 'menu:finance' } },
       { path: 'fin/settlements', name: 'settlements', component: () => import('../views/finance/Settlements.vue'), meta: { title: '收付款单', perm: 'menu:finance' } },
+      { path: 'fin/invoices', name: 'invoices', component: () => import('../views/finance/Invoices.vue'), meta: { title: '发票台账', perm: 'menu:finance' } },
+      { path: 'fin/reports', name: 'reports', component: () => import('../views/finance/Reports.vue'), meta: { title: '经营报表', perm: 'rpt:view' } },
 
       { path: 'system/users', name: 'users', component: () => import('../views/system/Users.vue'), meta: { title: '用户管理', perm: 'sys:user' } },
       { path: 'system/roles', name: 'roles', component: () => import('../views/system/Roles.vue'), meta: { title: '角色权限', perm: 'sys:role' } },
-      { path: 'system/audit', name: 'audit', component: () => import('../views/system/Audit.vue'), meta: { title: '审计日志', perm: 'sys:audit' } }
+      { path: 'system/audit', name: 'audit', component: () => import('../views/system/Audit.vue'), meta: { title: '审计日志', perm: 'sys:audit' } },
+      { path: 'system/settings', name: 'settings', component: () => import('../views/system/Settings.vue'), meta: { title: '系统设置', perm: 'menu:system' } },
+      { path: 'system/tenants', name: 'tenants', component: () => import('../views/system/Tenants.vue'), meta: { title: '租户管理', perm: 'sys:tenant' } }
     ]
   },
   {
@@ -49,6 +56,21 @@ const routes = [
     name: 'printDoc',
     component: () => import('../views/print/PrintDoc.vue'),
     meta: { title: '单据打印' }
+  },
+  {
+    // 对账单单独一页：字段结构与出入库单不同（期初/本期发生/本期收付/期末），
+    // 硬塞进 PrintDoc 会把打印模板做成 if/else 迷宫
+    path: '/print/statement/:partnerId',
+    name: 'printStatement',
+    component: () => import('../views/print/PrintStatement.vue'),
+    meta: { title: '对账单打印' }
+  },
+  {
+    // 移动端查询：仓管/业务在手机或扫码枪上查库存、看临期，不带后台侧边栏
+    path: '/m',
+    name: 'mobileStock',
+    component: () => import('../views/mobile/MobileStock.vue'),
+    meta: { title: '移动查询' }
   },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
 ]

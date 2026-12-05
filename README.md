@@ -1,11 +1,13 @@
 # LiteERP
 
-**面向中国中小企业的轻量开源 ERP：进销存 + 往来账，一条命令跑起来。**
+**面向中国中小企业的轻量开源 ERP：进销存 + 往来账 + 经营报表，一条命令跑起来。**
 
 [![Java](https://img.shields.io/badge/Java-17-blue)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-6db33f)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883)](https://vuejs.org/)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+![经营看板](docs/screenshots/02-dashboard.png)
 
 ---
 
@@ -17,10 +19,10 @@
 2. **SaaS 版太贵且不放心**：按人年付费，数据在别人服务器，老板不敢把成本价放上去。
 3. **开源版太难用**：Odoo 要装 Python 全家桶，ERPNext 要 8G 内存，二开成本比自研还高。
 
-LiteERP 的取舍很明确：**只做中小企业 80% 的高频场景（采购—库存—销售—往来账），把部署和二次开发成本压到最低。**
+LiteERP 的取舍很明确：**只做中小企业 80% 的高频场景（采购—库存—销售—往来账—经营报表），把部署和二次开发成本压到最低。**
 
 - 一个 Spring Boot 进程，不拆微服务
-- H2 内存库零依赖启动，MySQL 一条 compose 上生产
+- H2 文件库零依赖启动，MySQL 一条 compose 上生产
 - 多租户内建，既能私有化单租户，也能一套系统服务多个客户
 - 全链路审计，账能倒查到单据，单据能倒查到人
 
@@ -31,7 +33,7 @@ LiteERP 的取舍很明确：**只做中小企业 80% 的高频场景（采购�
 ### 方式一：本地开发（零外部依赖）
 
 ```bash
-# 后端（H2 内存库，启动即用）
+# 后端（H2 文件库，数据落在 ./data/liteerp.mv.db，重启不丢）
 mvn clean install -DskipTests
 java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
@@ -39,31 +41,52 @@ java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 cd erp-web && npm install && npm run dev
 ```
 
-打开 http://localhost:5173 ，用 `admin / admin123` 登录。
+打开 http://localhost:5173 ，用 `admin / admin123` 登录。接口文档：http://localhost:8080/doc.html
 
-后台接口文档：http://localhost:8080/doc.html
+想让它看起来像"真公司在用"，跑一遍演示数据：
+
+```bash
+BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
+```
+
+脚本会建 6 个物料（3 个启用批次管理、1 个有保质期）、2 个仓库、2 家供应商、3 家客户，并走完采购入库、销售出库、采购退货、仓库调拨、发票登记，其中刻意留了一个**还剩 30 天到期**的批次用于演示临期预警。可重复执行。
 
 ### 方式二：Docker Compose（MySQL 生产形态）
 
 ```bash
-# 1. 先构建前端产物并放到 nginx 的挂载目录
-cd erp-web && npm install && npm run build && cd ..
-mkdir -p deploy/web && cp -r erp-web/dist/* deploy/web/
-
-# 2. 起一套完整环境（MySQL + 后端 + Nginx）
-cd deploy
-docker compose up -d
+# 一条命令：编译前端 → 打进 Nginx 镜像 → 起 MySQL + 后端 + Web
+docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-访问 http://localhost（Nginx 80 端口），后端首次启动自动建表并初始化演示数据。生产前务必按 [部署指南](docs/DEPLOY.md) 的检查清单替换默认密码与 JWT 密钥。
+访问 http://localhost（Nginx 80 端口），后端首次启动自动建表。生产前务必按 [部署指南](docs/DEPLOY.md) 的检查清单替换默认密码与 JWT 密钥。
 
 ### 方式三：只验一遍业务闭环
 
 ```bash
-pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
+BASE_URL=http://localhost:8080 python3 scripts/smoke_test.py
 ```
 
-脚本会跑完整链路：登录 → 采购下单 → 入库 → 库存增加 → 生成应付 → 销售下单 → 出库 → 结转成本 → 生成应收 → 收款核销 → 超卖拦截 → Excel 批量导入 → 单据红冲 → 反核销 → 库存调整（盘盈/盘亏）→ 权限拦截 → 批次追踪，共 72 项断言。断言基于库存增量而非绝对值，可在同一个库上反复执行，也能在全新空库上首跑全绿。
+只用标准库，Linux / macOS / Windows 行为一致。20 步覆盖：登录 → 主数据 → 采购订单与入库 → 销售订单与出库 → 采购退货 → 仓库调拨 → 发票登记与推荐勾稽 → 经营报表 → 对账单 → Excel 导出 → 系统参数 → 插件扩展点 → 临期预警 → 草稿单 PUT 修改。
+
+后端另有 7 个 JUnit 用例（移动加权平均成本、成本结转、超量出库拦截、保质期推算、鉴权与健康检查），`mvn test` 直接跑。
+
+---
+
+## 界面
+
+| 经营报表（毛利/周转/价格趋势） | 发票台账与勾稽 |
+| --- | --- |
+| ![经营报表](docs/screenshots/03-reports.png) | ![发票台账](docs/screenshots/04-invoices.png) |
+
+| 批次余量与效期 | 库存余额 |
+| --- | --- |
+| ![批次余量](docs/screenshots/05-batches.png) | ![库存余额](docs/screenshots/06-stocks.png) |
+
+| 采购入库 | 移动端查询（手机/扫码枪） |
+| --- | --- |
+| ![采购入库](docs/screenshots/07-purchase-receipts.png) | ![移动端](docs/screenshots/08-mobile.png) |
+
+截图由脚本生成，不是手工贴图：`pwsh scripts/screenshot.ps1`（后端 + `npm run dev` 起着时运行，走 Edge headless 的 CDP 协议，不引 Playwright）。
 
 ---
 
@@ -71,24 +94,28 @@ pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 | 模块 | 能力 |
 | --- | --- |
-| 基础档案 | 物料、客户、供应商、仓库、计量单位；全部支持 Excel 批量导入与模板下载（全量校验，出错整批拒绝并报行号） |
-| 采购 | 采购订单（草稿/确认/关闭/作废）、采购入库（支持分批、防超收）、已入库单据红冲 |
-| 销售 | 销售订单、销售出库（防超发、自动结转成本）、已出库单据红冲（按原成本回补库存） |
-| 库存 | 仓库×物料 库存余额、出入库流水、移动加权平均成本、低库存预警、期初建账导入、盘盈/盘亏调整（盘亏成本按均价自动结转，可红冲） |
-| 批次 | 按物料启用批次管理，入出库带批次号，批次余量由流水实时聚合；出库单独校验批次余量（总库存够不代表这一批够） |
-| 打印 | 采购入库单、销售出库单 A4 打印，含金额大写与签字栏 |
-| 往来账 | 应收应付台账（含期初导入）、账龄四档分析、按往来单位汇总、收付款单、逐笔核销、反核销（撤销核销并还原余额） |
-| 系统 | 多租户、JWT 登录、23 个权限码的角色授权矩阵（菜单/路由/按钮三级控制）、用户管理、审计日志查询 |
-| 看板 | 本月采购/销售额、库存金额、应收应付、低库存 Top 榜 |
+| 基础档案 | 物料（编码/规格/税率/保质期/批次开关）、客户、供应商、仓库、计量单位；全部支持 Excel 批量导入与模板下载（全量校验，出错整批拒绝并报行号） |
+| 采购 | 采购订单（草稿/确认/关闭/作废）、采购入库（分批、防超收、可录生产日期）、**采购退货**（按入库行退、防超退、红字冲应付） |
+| 销售 | 销售订单、销售出库（防超发、自动结转成本）、**销售退货**（按出库成本回补库存、红字冲应收）、已出库单据红冲 |
+| 库存 | 仓库×物料余额、出入库流水、移动加权平均成本、低库存预警、期初建账导入、盘盈/盘亏、**仓库调拨**（成本守恒）、**库存/流水/批次/往来 Excel 导出** |
+| 批次与效期 | 按物料启用批次管理，入出库带批次号，批次余量由流水实时聚合；**效期按生产日期 + 保质期推算，临期/过期预警**（页面 + 接口 + 移动端） |
+| 价税 | 单据同时记金额、不含税额、税额；物料级税率（默认 13%）；往来台账与发票台账口径一致 |
+| 往来账 | 应收应付台账（含期初导入）、账龄四档分析、按往来单位汇总、收付款单、逐笔核销、反核销 |
+| 发票 | **进项/销项发票台账、票单勾稽（部分勾稽、取消勾稽、余额校验）、智能推荐可勾稽单据、差异清单** |
+| 报表 | **老板看板**（赚多少/欠多少/压多少）、**毛利排行**（按客户/物料）、**库存周转天数**、**采购价格趋势**、**客户/供应商对账单打印** |
+| 打印 | 采购入库单、销售出库单、**对账单** A4 打印，含金额大写与签字栏 |
+| 系统 | 多租户（**在线开通租户、启停、续期**）、JWT 登录、**30 个权限码**的角色授权矩阵（菜单/路由/按钮三级）、用户管理、审计日志、**系统参数**（公司抬头、打印落款、默认仓、临期天数）、**插件扩展点（SPI）** |
+| 移动端 | `/m` 单页：扫码/输入编码查库存、看临期预警，仓管不用开电脑 |
 
 ---
 
 ## 技术栈
 
-- **后端**：JDK 17 / Spring Boot 3.3 / MyBatis-Plus 3.5 / Flyway / Spring Security + JWT / Apache POI（Excel 导入导出）
-- **数据库**：MySQL 8（生产）/ H2 MySQL 模式（开发、演示）
+- **后端**：JDK 17 / Spring Boot 3.3 / MyBatis-Plus 3.5 / Flyway / Spring Security + JWT / Apache POI
+- **数据库**：MySQL 8（生产）/ H2 文件库（开发、演示，MySQL 兼容模式）
 - **前端**：Vue 3.5 / Vite 5 / Element Plus / Pinia
-- **部署**：Docker Compose + Nginx
+- **部署**：Docker Compose + Nginx（前端在镜像内构建，不再需要手工拷 dist）
+- **CI**：GitHub Actions —— 后端 `mvn verify` + 前端 `npm run build`，打 tag 时构建镜像并推 GHCR
 
 ---
 
@@ -96,22 +123,37 @@ pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 ```
 erp/
-├── erp-common       # 统一响应、异常、基础实体、单据号生成
-├── erp-framework    # 安全、多租户、ORM、审计、接口文档
-├── erp-system       # 租户、用户、角色、登录
+├── erp-common       # 统一响应、异常、基础实体、单据号、插件 SPI、SqlMaps
+├── erp-framework    # 安全、多租户、ORM、审计、Excel、接口文档
+├── erp-system       # 租户开通、用户、角色、参数、语言包
 ├── erp-masterdata   # 物料、客户、供应商、仓库、单位
-├── erp-inventory    # 库存余额、流水、库存变动唯一入口
-├── erp-finance      # 应收应付、收付款、核销
-├── erp-purchase     # 采购订单、采购入库
-├── erp-sales        # 销售订单、销售出库
-├── erp-server       # 启动模块、迁移脚本、运行时配置
-├── erp-web          # Vue3 管理后台
-├── deploy           # docker-compose、Dockerfile、nginx
-├── docs             # PRD、架构设计、部署、贡献指南
-└── scripts          # 冒烟测试、运维脚本
+├── erp-inventory    # 库存余额、流水、批次、效期、调拨（库存唯一写入口）
+├── erp-finance      # 应收应付、收付款、核销、发票、报表、对账单
+├── erp-purchase     # 采购订单、入库、退货
+├── erp-sales        # 销售订单、出库、退货
+├── erp-server       # 启动模块、Flyway 迁移、运行时配置、单测
+├── erp-web          # Vue3 管理后台（含 /m 移动端与 /print 打印页）
+├── deploy           # docker-compose、Dockerfile、Dockerfile.web、nginx
+├── docs             # PRD、架构设计、部署、贡献指南、截图
+└── scripts          # 冒烟测试、演示数据、截图脚本
 ```
 
 依赖方向严格单向：`接入层 → 业务域 → 主数据 → common`，不允许反向依赖。
+
+---
+
+## 口径与边界（重要，别猜）
+
+系统里每个数字都写得出算法，这比数字好看更重要：
+
+- **库存成本**：移动加权平均。入库按 `(原金额 + 本次金额) / (原数量 + 本次数量)` 重算均价，出库按当前均价结转。
+- **毛利**：销售额（已确认出库，扣已确认销售退货）- 出库成本。不含未发货订单。
+- **库存周转天数**：期末库存金额 ÷ 日均出库成本，日均按查询区间天数算。没有出库即视为积压（页面标「零出库」）。
+- **对账单**：期末 = 期初 + 本期发生 - 本期收付款，三个数必须能对上，对不上就是账有问题。
+- **发票勾稽**：一张发票可勾多张单据，一张单据也可被多张发票勾；勾稽金额不得超过发票余额，也不得超过单据余额。
+- **批次余量**：不设"批次余额表"，由出入库流水实时聚合——所以批次账和库存账不存在对不上的可能。
+
+**明确不做**（不是漏了，是不做）：生产制造（BOM/工单）、财务总账（凭证/报表）、HR、多单位换算、审批流引擎、移动原生 App。这些是"另一个产品"的范围，硬塞进来只会让核心流程变慢。
 
 ---
 
@@ -130,10 +172,11 @@ erp/
 这几条不是建议，是硬约束，所有 PR 都必须遵守：
 
 1. **库存只有一个写入口**：任何模块不得直接 `update inv_stock`，必须走 `InventoryService.changeStock()`。
-2. **租户隔离在 SQL 层**：所有查询由 `TenantLineInnerInterceptor` 自动注入 `tenant_id`，业务代码不许手写租户条件，也不许绕过。
+2. **租户隔离在 SQL 层**：所有查询由 `TenantLineInnerInterceptor` 自动注入 `tenant_id`；多表 join 报表用 JdbcTemplate 时显式带 `tenant_id`。
 3. **单据过账不可逆改**：已确认单据不能直接改或删，只能作废/红冲，账要能复盘。
 4. **金额与数量用 `BigDecimal`**：禁止 double/float，禁止在 Service 里做四舍五入之外的隐式精度丢失。
 5. **审计优先于性能**：所有写操作落 `sys_audit_log`，宁可慢 1ms，不能说不清谁改的。
+6. **SQL 别名写 snake_case**：出口统一经 `SqlMaps` 转 camelCase，否则 H2 与 MySQL 的列标签大小写差异会打到前端。
 
 ---
 

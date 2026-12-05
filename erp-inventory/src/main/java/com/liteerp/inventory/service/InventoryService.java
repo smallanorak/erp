@@ -30,6 +30,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -156,6 +157,21 @@ public class InventoryService {
         txn.setRefId(cmd.getRefId());
         txn.setRemark(cmd.getRemark());
         txn.setBatchNo(batchNo);
+        // 效期：优先用调用方给的生产/到期日；只给生产日则按物料保质期推算；
+        // 只给保质期则按入库日推算。三者都没有就不记效期——不猜。
+        java.time.LocalDate productionDate = cmd.getProductionDate();
+        java.time.LocalDate expiryDate = cmd.getExpiryDate();
+        if (expiryDate == null && productionDate != null && material.getShelfLifeDays() != null
+                && material.getShelfLifeDays() > 0) {
+            expiryDate = productionDate.plusDays(material.getShelfLifeDays());
+        }
+        if (expiryDate == null && productionDate == null && material.getShelfLifeDays() != null
+                && material.getShelfLifeDays() > 0 && direction > 0) {
+            productionDate = java.time.LocalDate.now();
+            expiryDate = productionDate.plusDays(material.getShelfLifeDays());
+        }
+        txn.setProductionDate(productionDate);
+        txn.setExpiryDate(expiryDate);
         txnMapper.insert(txn);
 
         log.info("库存变动 docNo={} material={} {} {} -> {}", cmd.getDocNo(), material.getCode(),
@@ -386,6 +402,70 @@ public class InventoryService {
     }
 
     /**
+     * 库存余额导出数据（不分页，上限 5 万行，够中小企业一次导完）。
+     */
+    public List<List<Object>> exportStockRows(StockQuery query) {
+        QueryWrapper<InvStock> wrapper = new QueryWrapper<>();
+        if (query.getWarehouseId() != null) {
+            wrapper.eq("warehouse_id", query.getWarehouseId());
+        }
+        if (StringUtils.hasText(query.getKeyword())) {
+            String kw = query.getKeyword().trim();
+            wrapper.and(w -> w.like("material_code", kw).or().like("material_name", kw));
+        }
+        if (Boolean.TRUE.equals(query.getOnlyPositive())) {
+            wrapper.gt("qty", 0);
+        }
+        wrapper.orderByAsc("warehouse_name").orderByAsc("material_code").last("limit 50000");
+        List<InvStock> list = stockMapper.selectList(wrapper);
+        List<List<Object>> rows = new ArrayList<>();
+        for (InvStock stock : list) {
+            rows.add(List.of(
+                    nvl(stock.getWarehouseName()), nvl(stock.getMaterialCode()), nvl(stock.getMaterialName()),
+                    nvl(stock.getUnitName()), nvl(stock.getQty()), nvl(stock.getAvgCost()),
+                    nvl(stock.getQty()).multiply(nvl(stock.getAvgCost())).setScale(2, RoundingMode.HALF_UP)));
+        }
+        return rows;
+    }
+
+    /**
+     * 出入库流水导出数据。
+     */
+    public List<List<Object>> exportTxnRows(TxnQuery query) {
+        QueryWrapper<InvTxn> wrapper = new QueryWrapper<>();
+        if (query.getMaterialId() != null) {
+            wrapper.eq("material_id", query.getMaterialId());
+        }
+        if (query.getWarehouseId() != null) {
+            wrapper.eq("warehouse_id", query.getWarehouseId());
+        }
+        if (StringUtils.hasText(query.getBizType())) {
+            wrapper.eq("biz_type", query.getBizType());
+        }
+        if (StringUtils.hasText(query.getKeyword())) {
+            String kw = query.getKeyword().trim();
+            wrapper.and(w -> w.like("doc_no", kw).or().like("material_name", kw)
+                    .or().like("material_code", kw).or().like("batch_no", kw));
+        }
+        wrapper.orderByDesc("created_at").last("limit 50000");
+        List<InvTxn> list = txnMapper.selectList(wrapper);
+        List<List<Object>> rows = new ArrayList<>();
+        for (InvTxn txn : list) {
+            rows.add(List.of(
+                    nvl(txn.getDocNo()), nvl(txn.getBizType()), nvl(txn.getWarehouseName()),
+                    nvl(txn.getMaterialCode()), nvl(txn.getMaterialName()), nvl(txn.getUnitName()),
+                    nvl(txn.getBatchNo()), nvl(txn.getQty()), nvl(txn.getBeforeQty()),
+                    nvl(txn.getAfterQty()), nvl(txn.getUnitCost()), nvl(txn.getAmount()),
+                    txn.getCreatedAt() == null ? "" : txn.getCreatedAt()));
+        }
+        return rows;
+    }
+
+    private String nvl(String value) {
+        return value == null ? "" : value;
+    }
+
+    /**
      * 低库存预警。用 JdbcTemplate 显式带 tenant_id，避免多表 join 被租户插件重复注入。
      */
     public List<StockWarningVO> warningList(int limit) {
@@ -468,11 +548,11 @@ public class InventoryService {
      */
     public List<Map<String, Object>> batchStocks(Long materialId, Long warehouseId, String keyword) {
         StringBuilder sql = new StringBuilder("""
-                select t.warehouse_id as warehouseId, t.warehouse_name as warehouseName,
-                       t.material_id as materialId, t.material_code as materialCode,
-                       t.material_name as materialName, t.unit_name as unitName,
-                       t.batch_no as batchNo,
-                       sum(case when t.direction > 0 then t.qty else -t.qty end) as qty
+                select t.warehouse_id, t.warehouse_name, t.material_id, t.material_code,
+                       t.material_name, t.unit_name, t.batch_no,
+                       max(t.expiry_date) as expiry_date,
+                       max(t.production_date) as production_date,
+                       sum(case when t.direction > 0 then t.qty else -t.qty end) as balance
                 from inv_txn t
                 where t.tenant_id = ? and t.batch_no is not null and t.deleted = 0
                 """);
@@ -499,7 +579,42 @@ public class InventoryService {
                  having sum(case when t.direction > 0 then t.qty else -t.qty end) <> 0
                  order by t.material_code, t.batch_no
                 """);
-        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
+        return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("warehouseId", rs.getLong("warehouse_id"));
+            row.put("warehouseName", rs.getString("warehouse_name"));
+            row.put("materialId", rs.getLong("material_id"));
+            row.put("materialCode", rs.getString("material_code"));
+            row.put("materialName", rs.getString("material_name"));
+            row.put("unitName", rs.getString("unit_name"));
+            row.put("batchNo", rs.getString("batch_no"));
+            row.put("qty", rs.getBigDecimal("balance"));
+            java.sql.Date expiry = rs.getDate("expiry_date");
+            row.put("expiryDate", expiry == null ? null : expiry.toLocalDate().toString());
+            java.sql.Date production = rs.getDate("production_date");
+            row.put("productionDate", production == null ? null : production.toLocalDate().toString());
+            // 剩余有效天数在 Java 里算，避免 H2 与 MySQL 的 datediff 方言差异。
+            row.put("shelfDays", expiry == null ? null
+                    : java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), expiry.toLocalDate()));
+            return row;
+        }, args.toArray());
+    }
+
+    /**
+     * 临期/过期批次。days 为预警窗口（默认 30 天），返回余量不为 0 且到期日不晚于
+     * 今天 + days 的批次——包括已经过期的（shelfDays 为负数）。
+     */
+    public List<Map<String, Object>> expiringBatches(int days) {
+        int window = days <= 0 ? 30 : days;
+        return batchStocks(null, null, null).stream()
+                .filter(row -> row.get("expiryDate") != null)
+                .filter(row -> {
+                    Object shelf = row.get("shelfDays");
+                    return shelf instanceof Long value && value <= window;
+                })
+                .sorted((a, b) -> Long.compare(
+                        (Long) a.get("shelfDays"), (Long) b.get("shelfDays")))
+                .toList();
     }
 
     private BigDecimal nvl(BigDecimal value) {

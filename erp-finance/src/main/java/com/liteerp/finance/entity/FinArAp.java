@@ -54,5 +54,9 @@ public class FinArAp extends BaseEntity {
     @Schema(description = "到期日")
     private LocalDate dueDate;
 
+    /** 价税分离：不含税金额与税额（amount 为价税合计） */
+    private BigDecimal amountExTax;
+    private BigDecimal taxAmount;
+
     private String remark;
 }

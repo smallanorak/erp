@@ -51,4 +51,8 @@ logs/
 *.pid
 *.h2.db
 *.trace.db
+*.mv.db
+*.lock.db
+# dev profile 的 H2 文件库落在仓库根的 data/，不进版本库
+/data/
 /tmp/

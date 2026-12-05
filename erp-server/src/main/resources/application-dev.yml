@@ -1,7 +1,11 @@
-# 本地开发：H2 内存库，零外部依赖，5 秒起服务
+# 本地开发/单机演示：H2 文件库。
+#
+# 用文件库而不是内存库，是因为"重启后数据还在"是试用者第一件会验证的事；
+# 内存库每次重启回到零点，任何操作都白做，演示价值等于零。
+# 想临时清空数据，停服务后删除 ./data 目录即可。
 spring:
   datasource:
-    url: jdbc:h2:mem:liteerp;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE
+    url: jdbc:h2:file:./data/liteerp;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE
     driver-class-name: org.h2.Driver
     username: sa
     password:
@@ -12,8 +16,9 @@ spring:
 
 mybatis-plus:
   configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
 logging:
   level:
-    com.liteerp: debug
+    com.liteerp: info
+    com.liteerp.masterdata.mapper: debug

@@ -151,6 +151,72 @@ public final class ExcelUtils {
     }
 
     /**
+     * 通用导出：一行表头 + 若干数据行。
+     *
+     * <p>导出不追求花哨，只保证三件事：数字列右对齐且是数值类型（用户能直接求和）、
+     * 列宽按内容自适应、首行冻结。导出文件是拿去做事的，不是拿来看的。</p>
+     */
+    public static void write(OutputStream out, String sheetName,
+                             List<String> headers, List<List<Object>> rows) throws IOException {
+        try (Workbook workbook = new XSSFWorkbook()) {
+            Sheet sheet = workbook.createSheet((sheetName == null || sheetName.isBlank()) ? "数据" : sheetName);
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font font = workbook.createFont();
+            font.setBold(true);
+            headerStyle.setFont(font);
+            headerStyle.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            headerStyle.setAlignment(HorizontalAlignment.CENTER);
+            headerStyle.setBorderBottom(BorderStyle.THIN);
+
+            CellStyle numberStyle = workbook.createCellStyle();
+            numberStyle.setDataFormat(workbook.createDataFormat().getFormat("#,##0.00"));
+
+            Row header = sheet.createRow(0);
+            int[] widths = new int[headers.size()];
+            for (int i = 0; i < headers.size(); i++) {
+                Cell cell = header.createCell(i);
+                cell.setCellValue(headers.get(i));
+                cell.setCellStyle(headerStyle);
+                widths[i] = Math.max(10, headers.get(i).length() * 2 + 4);
+            }
+
+            int rowIndex = 1;
+            for (List<Object> row : rows) {
+                Row dataRow = sheet.createRow(rowIndex++);
+                for (int i = 0; i < headers.size(); i++) {
+                    Object value = i < row.size() ? row.get(i) : null;
+                    Cell cell = dataRow.createCell(i);
+                    if (value == null) {
+                        cell.setCellValue("");
+                    } else if (value instanceof Number number) {
+                        cell.setCellValue(number.doubleValue());
+                        cell.setCellStyle(numberStyle);
+                        widths[i] = Math.max(widths[i], 14);
+                    } else if (value instanceof java.time.LocalDate date) {
+                        cell.setCellValue(date.toString());
+                        widths[i] = Math.max(widths[i], 12);
+                    } else if (value instanceof java.time.LocalDateTime dateTime) {
+                        cell.setCellValue(dateTime.format(DATE_TIME));
+                        widths[i] = Math.max(widths[i], 20);
+                    } else {
+                        String text = String.valueOf(value);
+                        cell.setCellValue(text);
+                        // 中文按两个字符宽度估
+                        widths[i] = Math.max(widths[i], text.length() * 2 + 2);
+                    }
+                }
+            }
+
+            for (int i = 0; i < headers.size(); i++) {
+                sheet.setColumnWidth(i, Math.min(255, widths[i]) * 256 / 2);
+            }
+            sheet.createFreezePane(0, 1);
+            workbook.write(out);
+        }
+    }
+
+    /**
      * 单元格转字符串。数字去掉无意义的尾随 0，日期按 yyyy-MM-dd HH:mm:ss 输出。
      */
     private static String text(Cell cell) {

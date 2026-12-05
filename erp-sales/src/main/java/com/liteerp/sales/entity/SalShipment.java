@@ -35,6 +35,10 @@ public class SalShipment extends BaseEntity {
     @Schema(description = "销售金额")
     private BigDecimal totalAmount;
 
+    /** 价税分离：不含税金额与税额（totalAmount 为价税合计） */
+    private BigDecimal amountExTax;
+    private BigDecimal taxAmount;
+
     @Schema(description = "出库成本（移动加权平均结转）")
     private BigDecimal costAmount;
 

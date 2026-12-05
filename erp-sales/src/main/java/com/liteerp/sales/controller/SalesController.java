@@ -9,7 +9,9 @@ import com.liteerp.sales.dto.SalesOrderRequest;
 import com.liteerp.sales.dto.SalesShipmentDetail;
 import com.liteerp.sales.dto.SalesShipmentRequest;
 import com.liteerp.sales.entity.SalOrder;
+import com.liteerp.sales.entity.SalReturn;
 import com.liteerp.sales.entity.SalShipment;
+import com.liteerp.sales.service.SalReturnService;
 import com.liteerp.sales.service.SalesOrderService;
 import com.liteerp.sales.service.SalesShipmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -38,6 +41,7 @@ public class SalesController {
 
     private final SalesOrderService orderService;
     private final SalesShipmentService shipmentService;
+    private final SalReturnService returnService;
 
     @Operation(summary = "销售订单分页")
     @GetMapping("/orders")
@@ -57,6 +61,16 @@ public class SalesController {
     @PreAuthorize("hasAuthority('sal:order')")
     @AuditLog(module = "销售", action = "保存销售订单")
     public Result<Long> saveOrder(@Valid @RequestBody SalesOrderRequest request) {
+        return Result.ok(orderService.save(request));
+    }
+
+    @Operation(summary = "修改销售订单（仅草稿）")
+    @PutMapping("/orders/{id}")
+    @PreAuthorize("hasAuthority('sal:order')")
+    @AuditLog(module = "销售", action = "修改销售订单")
+    public Result<Long> updateOrder(@PathVariable Long id,
+                                    @Valid @RequestBody SalesOrderRequest request) {
+        request.setId(id);
         return Result.ok(orderService.save(request));
     }
 
@@ -117,6 +131,16 @@ public class SalesController {
         return Result.ok(shipmentService.save(request));
     }
 
+    @Operation(summary = "修改销售出库单（仅草稿）")
+    @PutMapping("/shipments/{id}")
+    @PreAuthorize("hasAuthority('sal:shipment')")
+    @AuditLog(module = "销售", action = "修改出库单")
+    public Result<Long> updateShipment(@PathVariable Long id,
+                                       @Valid @RequestBody SalesShipmentRequest request) {
+        request.setId(id);
+        return Result.ok(shipmentService.save(request));
+    }
+
     @Operation(summary = "确认出库（联动库存与应收）")
     @PostMapping("/shipments/{id}/confirm")
     @PreAuthorize("hasAuthority('sal:shipment')")
@@ -151,6 +175,82 @@ public class SalesController {
     @AuditLog(module = "销售", action = "删除出库单")
     public Result<Void> deleteShipment(@PathVariable Long id) {
         shipmentService.delete(id);
+        return Result.ok();
+    }
+
+    // ---------------- 销售退货 ----------------
+
+    @Operation(summary = "退货单分页")
+    @GetMapping("/returns")
+    public Result<PageResult<SalReturn>> returns(PageQuery query,
+                                                 @RequestParam(required = false) String status) {
+        return Result.ok(returnService.page(query, status));
+    }
+
+    @Operation(summary = "退货单详情")
+    @GetMapping("/returns/{id}")
+    public Result<SalReturnService.ReturnDetail> returnDetail(@PathVariable Long id) {
+        return Result.ok(returnService.detail(id));
+    }
+
+    @Operation(summary = "按原出库单生成退货草稿（带出可退数量）")
+    @GetMapping("/returns/draft/{shipmentId}")
+    public Result<SalReturnService.ReturnDetail> returnDraft(@PathVariable Long shipmentId) {
+        return Result.ok(returnService.draftFromShipment(shipmentId));
+    }
+
+    @Operation(summary = "保存退货单（草稿）")
+    @PostMapping("/returns")
+    @PreAuthorize("hasAuthority('sal:return')")
+    @AuditLog(module = "销售", action = "保存退货单")
+    public Result<Long> saveReturn(@RequestBody SalReturnService.ReturnRequest request) {
+        return Result.ok(returnService.save(request));
+    }
+
+    @Operation(summary = "修改销售退货单（仅草稿）")
+    @PutMapping("/returns/{id}")
+    @PreAuthorize("hasAuthority('sal:return')")
+    @AuditLog(module = "销售", action = "修改退货单")
+    public Result<Long> updateReturn(@PathVariable Long id,
+                                     @RequestBody SalReturnService.ReturnRequest request) {
+        request.setId(id);
+        return Result.ok(returnService.save(request));
+    }
+
+    @Operation(summary = "确认退货（回补库存 + 冲减应收）")
+    @PostMapping("/returns/{id}/confirm")
+    @PreAuthorize("hasAuthority('sal:return')")
+    @AuditLog(module = "销售", action = "确认退货")
+    public Result<Void> confirmReturn(@PathVariable Long id) {
+        returnService.confirm(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "红冲退货单")
+    @PostMapping("/returns/{id}/reverse")
+    @PreAuthorize("hasAuthority('sal:reverse')")
+    @AuditLog(module = "销售", action = "红冲退货单")
+    public Result<Void> reverseReturn(@PathVariable Long id,
+                                      @RequestParam(required = false) String reason) {
+        returnService.reverse(id, reason);
+        return Result.ok();
+    }
+
+    @Operation(summary = "作废退货单")
+    @PostMapping("/returns/{id}/cancel")
+    @PreAuthorize("hasAuthority('sal:return')")
+    @AuditLog(module = "销售", action = "作废退货单")
+    public Result<Void> cancelReturn(@PathVariable Long id) {
+        returnService.cancel(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "删除退货单")
+    @DeleteMapping("/returns/{id}")
+    @PreAuthorize("hasAuthority('sal:return')")
+    @AuditLog(module = "销售", action = "删除退货单")
+    public Result<Void> deleteReturn(@PathVariable Long id) {
+        returnService.delete(id);
         return Result.ok();
     }
 }

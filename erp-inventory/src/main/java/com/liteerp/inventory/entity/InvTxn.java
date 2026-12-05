@@ -57,5 +57,9 @@ public class InvTxn extends BaseEntity {
     @Schema(description = "批次号（物料启用批次管理时必填）")
     private String batchNo;
 
+    /** 生产日期与到期日：只对启用效期管理的物料填写，用于临期预警 */
+    private java.time.LocalDate productionDate;
+    private java.time.LocalDate expiryDate;
+
     private String remark;
 }

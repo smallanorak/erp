@@ -56,6 +56,7 @@ public class SalesShipmentService {
     private final InventoryService inventoryService;
     private final ArApService arApService;
     private final DocNoGenerator docNoGenerator;
+    private final com.liteerp.common.plugin.PluginRegistry pluginRegistry;
 
     public PageResult<SalShipment> page(PageQuery query, String status) {
         QueryWrapper<SalShipment> wrapper = new QueryWrapper<>();
@@ -173,6 +174,7 @@ public class SalesShipmentService {
 
         BigDecimal total = BigDecimal.ZERO;
         BigDecimal totalCost = BigDecimal.ZERO;
+        BigDecimal totalExTax = BigDecimal.ZERO;
         for (SalShipmentItem item : items) {
             if (item.getOrderItemId() != null) {
                 SalOrderItem orderItem = orderItemMapper.selectForUpdate(item.getOrderItemId());
@@ -205,19 +207,28 @@ public class SalesShipmentService {
 
             total = total.add(item.getAmount());
             totalCost = totalCost.add(result.getAmount());
+            MdMaterial material = materialMapper.selectById(item.getMaterialId());
+            totalExTax = totalExTax.add(exTax(item.getAmount(),
+                    material == null ? BigDecimal.ZERO : material.getTaxRate()));
         }
 
+        BigDecimal taxAmount = total.subtract(totalExTax);
         arApService.create("AR", "CUSTOMER", shipment.getCustomerId(), shipment.getCustomerName(),
                 "SAL_SHIPMENT", shipment.getId(), shipment.getDocNo(), total, shipment.getShipmentDate(),
-                "销售出库自动挂账");
+                "销售出库自动挂账", totalExTax, taxAmount, true);
 
         shipment.setTotalAmount(total);
+        shipment.setAmountExTax(totalExTax);
+        shipment.setTaxAmount(taxAmount);
         shipment.setCostAmount(totalCost);
         shipment.setStatus(DocStatus.CONFIRMED.name());
         shipment.setConfirmedAt(LocalDateTime.now());
         shipmentMapper.updateById(shipment);
 
         refreshOrderStatus(shipment.getOrderId());
+        pluginRegistry.publishConfirmed(com.liteerp.common.plugin.DocumentEvent.of(
+                "SAL_SHIPMENT", shipment.getDocNo(), shipment.getId(),
+                shipment.getCustomerId(), total));
         log.info("销售出库完成 docNo={} 销售额={} 成本={}", shipment.getDocNo(), total, totalCost);
     }
 
@@ -324,6 +335,15 @@ public class SalesShipmentService {
 
     private BigDecimal nvl(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    /** 按税率把含税金额拆出不含税金额。税率 0 或空时全额视为不含税。 */
+    private BigDecimal exTax(BigDecimal amount, BigDecimal taxRate) {
+        if (amount == null || taxRate == null || taxRate.signum() == 0) {
+            return nvl(amount);
+        }
+        BigDecimal rate = taxRate.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
+        return amount.divide(BigDecimal.ONE.add(rate), 2, RoundingMode.HALF_UP);
     }
 
     private void refreshOrderStatus(Long orderId) {
