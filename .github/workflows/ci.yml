@@ -63,10 +63,60 @@ jobs:
           path: erp-web/dist
           if-no-files-found: error
 
+  smoke:
+    name: 冒烟（起 jar 打真实接口）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: 打包（跳过测试，测试由 backend job 跑）
+        run: mvn -B -DskipTests package
+
+      - name: 启动服务
+        run: |
+          nohup java -jar erp-server/target/lite-erp.jar \
+            --spring.profiles.active=dev --server.port=8088 > app.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8088/actuator/health > /dev/null; then
+              echo "服务已就绪（第 $i 次探测）"; exit 0
+            fi
+            sleep 2
+          done
+          echo "服务 120 秒内未就绪"; tail -100 app.log; exit 1
+
+      - name: 业务冒烟
+        env:
+          BASE_URL: http://127.0.0.1:8088
+          PYTHONIOENCODING: utf-8
+        run: python3 scripts/smoke_test.py
+
+      - name: 备份可用性
+        env:
+          BASE_URL: http://127.0.0.1:8088
+          PYTHONIOENCODING: utf-8
+        run: python3 scripts/backup.py --out backups
+
+      - name: 失败时保留日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs
+          path: |
+            app.log
+            backups/
+          if-no-files-found: ignore
+
   docker:
     name: 构建并推送镜像（仅 tag）
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [backend, frontend]
+    needs: [backend, frontend, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: read

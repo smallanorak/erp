@@ -1,20 +1,24 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import 'element-plus/dist/index.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
 import './styles/global.css'
 
+// 全量引入 Element Plus 会把 1.2 MB 的组件库塞进首屏。
+// 组件由 unplugin-vue-components 按需引入（见 vite.config.js）；
+// 这里只补那些以函数方式调用的组件样式 —— 它们不出现在模板里，解析器扫不到。
+import 'element-plus/es/components/message/style/css'
+import 'element-plus/es/components/message-box/style/css'
+import 'element-plus/es/components/notification/style/css'
+import 'element-plus/es/components/loading/style/css'
+
+// 图标按白名单注册：全量注册会把 2000+ 个图标打进产物
+import { registerIcons } from './icons'
+
 const app = createApp(App)
 
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
-}
+registerIcons(app)
 
 app.use(createPinia())
 app.use(router)
-app.use(ElementPlus, { locale: zhCn })
 app.mount('#app')

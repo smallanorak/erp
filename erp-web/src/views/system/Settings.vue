@@ -28,6 +28,18 @@
     </div>
 
     <div class="card" style="margin-top: 16px">
+      <h3 class="section-title">数据备份</h3>
+      <p class="muted" style="margin-top: 0">
+        下载的是一个 zip：里面是 manifest.json（结构版本 + 关键表行数）和库文件。
+        恢复请用命令行 <code>python scripts/restore.py</code>——它会在覆盖前检查端口是否被占用。
+      </p>
+      <el-button :disabled="!isAdmin" :loading="backingUp" @click="downloadBackup">
+        下载备份包
+      </el-button>
+      <span class="muted" style="margin-left: 12px">只有管理员能下载：包里等同整库数据</span>
+    </div>
+
+    <div class="card" style="margin-top: 16px">
       <h3 class="section-title">已加载插件</h3>
       <el-table :data="plugins" border size="small" empty-text="未加载任何插件（核心功能不依赖插件）">
         <el-table-column prop="name" label="插件" min-width="220" />
@@ -49,17 +61,19 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
-import { settingApi } from '../../api'
+import { settingApi, systemApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 
 const userStore = useUserStore()
 const can = (code) => userStore.can(code)
+const isAdmin = computed(() => userStore.user?.admin === true)
 
 const form = reactive({})
 const plugins = ref([])
 const saving = ref(false)
+const backingUp = ref(false)
 
 async function load() {
   const values = await settingApi.all()
@@ -84,6 +98,33 @@ async function save() {
 }
 
 onMounted(load)
+
+async function downloadBackup() {
+  backingUp.value = true
+  try {
+    const res = await systemApi.backup()
+    // 后端出错时返回的是 JSON，不能盲目当 zip 存下来
+    const type = res.headers?.['content-type'] || ''
+    if (type.includes('application/json')) {
+      const text = await new Response(res.data).text()
+      const msg = JSON.parse(text).msg || '备份失败'
+      ElMessage.error(msg)
+      return
+    }
+    const url = URL.createObjectURL(res.data)
+    const a = document.createElement('a')
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')
+    a.href = url
+    a.download = `liteerp-backup-${stamp}.zip`
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('备份已下载，建议再拷一份到别的机器')
+  } catch (e) {
+    ElMessage.error('备份失败：' + (e?.message || e))
+  } finally {
+    backingUp.value = false
+  }
+}
 </script>
 
 <style scoped>

@@ -62,22 +62,31 @@ public class SecurityConfig {
                 .authorizeHttpRequests(reg -> reg
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(WHITE_LIST).permitAll()
+                        // 指标里有 SQL 耗时、连接池、JVM 细节，只给管理员看
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, resp, ex) -> {
                             resp.setStatus(401);
                             resp.setContentType("application/json;charset=UTF-8");
-                            resp.getWriter().write("{\"code\":401,\"msg\":\"未登录或登录已过期\",\"data\":null}");
+                            resp.getWriter().write(json(401, "未登录或登录已过期"));
                         })
                         .accessDeniedHandler((req, resp, ex) -> {
                             resp.setStatus(403);
                             resp.setContentType("application/json;charset=UTF-8");
-                            resp.getWriter().write("{\"code\":403,\"msg\":\"无访问权限\",\"data\":null}");
+                            resp.getWriter().write(json(403, "无访问权限"));
                         }))
                 .httpBasic(b -> b.disable())
                 .formLogin(f -> f.disable());
         return http.build();
+    }
+
+    /** 安全过滤器在 MVC 之外，拿不到 Result 序列化，手工拼一份并带上 traceId。 */
+    private static String json(int code, String msg) {
+        String traceId = com.liteerp.common.context.TraceContext.get();
+        String suffix = traceId == null ? "" : ",\"traceId\":\"" + traceId + "\"";
+        return "{\"code\":" + code + ",\"msg\":\"" + msg + "\",\"data\":null" + suffix + "}";
     }
 
     @Bean

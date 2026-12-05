@@ -1,0 +1,175 @@
+# v1.6 前端回归：按需引入之后，页面必须真的能渲染（"构建成功"不算数）
+#
+# 断言四件事：
+#   1. 登录页有账号/密码/账套编码三个输入，且不预填任何口令
+#   2. 登录后看板渲染出 KPI 卡与菜单
+#   3. 物料档案表格有行、图标没丢
+#   4. 系统设置页有"下载备份包"入口
+# 任一步控制台有 error 或断言不成立，以非 0 退出。
+#
+# 建议对着构建产物跑（比 dev 更接近用户实际拿到的包）：
+#   python scripts/preview_server.py --port 4180
+#   pwsh scripts/verify-ui.ps1 -BaseUrl http://127.0.0.1:4180
+
+param(
+    [string]$BaseUrl = 'http://127.0.0.1:4180',
+    [string]$OutDir = (Join-Path $PSScriptRoot '..\docs\screenshots'),
+    [int]$Port = 9340
+)
+
+$ErrorActionPreference = 'Stop'
+$OutDir = (Resolve-Path -LiteralPath (New-Item -ItemType Directory -Force -Path $OutDir)).Path
+
+$edge = @(
+    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $edge) { throw '找不到 msedge.exe' }
+
+# 每次从干净 profile 起：上次跑完 localStorage 还留着 token，
+# /#/login 会被路由守卫重定向到看板，登录页就永远拍不到
+$profile = Join-Path $env:TEMP "liteerp-ui-check-$Port"
+if (Test-Path -LiteralPath $profile) { Remove-Item -LiteralPath $profile -Recurse -Force }
+
+$proc = Start-Process -FilePath $edge -PassThru -WindowStyle Hidden -ArgumentList @(
+    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+    '--remote-allow-origins=*', "--remote-debugging-port=$Port",
+    "--user-data-dir=$profile", '--window-size=1440,900', 'about:blank'
+)
+Start-Sleep -Seconds 5
+
+$errors = New-Object System.Collections.Generic.List[string]
+$ws = $null
+
+try {
+    # 显式开一个目标标签页：Edge 的 /json/list 里排在前面的可能是内置页
+    $target = Invoke-RestMethod -Method Put "http://127.0.0.1:$Port/json/new?$([uri]::EscapeDataString($BaseUrl))"
+    Start-Sleep -Seconds 2
+
+    $ws = [System.Net.WebSockets.ClientWebSocket]::new()
+    $ws.ConnectAsync([Uri]@($target.webSocketDebuggerUrl)[0], [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+
+    $script:seq = 0
+    function Send-Cdp([string]$method, $params = @{}) {
+        $script:seq++
+        $mine = $script:seq
+        $json = @{ id = $mine; method = $method; params = $params } | ConvertTo-Json -Depth 20 -Compress
+        $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+        $ws.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, [Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        $buf = New-Object byte[] 131072
+        while ($true) {
+            $sb = [Text.StringBuilder]::new()
+            while ($true) {
+                $cts = [Threading.CancellationTokenSource]::new(60000)
+                $res = $ws.ReceiveAsync([ArraySegment[byte]]::new($buf), $cts.Token).GetAwaiter().GetResult()
+                [void]$sb.Append([Text.Encoding]::UTF8.GetString($buf, 0, $res.Count))
+                if ($res.EndOfMessage) { break }
+            }
+            $msg = $sb.ToString() | ConvertFrom-Json
+            if ($msg.method -eq 'Runtime.consoleAPICalled' -and $msg.params.type -eq 'error') {
+                $text = ($msg.params.args | ForEach-Object { $_.value }) -join ' '
+                if ($text) { $errors.Add($text) }
+            }
+            if ($msg.method -eq 'Runtime.exceptionThrown') {
+                $errors.Add('EXCEPTION: ' + $msg.params.exceptionDetails.text)
+            }
+            if ($msg.id -eq $mine) { return $msg }
+        }
+    }
+
+    function Eval([string]$expr, [bool]$await = $false) {
+        $r = Send-Cdp 'Runtime.evaluate' @{ expression = $expr; returnByValue = $true; awaitPromise = $await }
+        return $r.result.result.value
+    }
+
+    function Shot([string]$name) {
+        $r = Send-Cdp 'Page.captureScreenshot' @{ format = 'png'; captureBeyondViewport = $false }
+        [IO.File]::WriteAllBytes((Join-Path $OutDir "$name.png"), [Convert]::FromBase64String($r.result.data))
+        Write-Host "  截图 $name.png"
+    }
+
+    Send-Cdp 'Page.enable' | Out-Null
+    Send-Cdp 'Runtime.enable' | Out-Null
+    Start-Sleep -Seconds 4
+
+    # 1) 登录页
+    $loginCheck = ''
+    for ($i = 0; $i -lt 10; $i++) {
+        $loginCheck = Eval @'
+(() => {
+  const inputs = [...document.querySelectorAll('input')].map(i => i.value)
+  return JSON.stringify({
+    inputs: inputs.length,
+    prefilled: inputs.filter(v => v && v.length > 0),
+    hasTenant: document.body.innerText.includes('账套编码')
+  })
+})()
+'@
+        if ($loginCheck -match '"inputs":[1-9]') { break }
+        Start-Sleep -Seconds 2
+    }
+    Write-Host "  登录页: $loginCheck"
+    if ($loginCheck -notmatch '"inputs":3' -or $loginCheck -notmatch '"hasTenant":true') {
+        $errors.Add("登录页断言失败: $loginCheck")
+    }
+    if ($loginCheck -notmatch '"prefilled":\[\]') {
+        $errors.Add("登录页仍在预填口令: $loginCheck")
+    }
+    Shot '01-login'
+
+    # 2) 登录 → 看板
+    $login = $null
+    try {
+        $login = Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/auth/login" -ContentType 'application/json' `
+            -Body (@{ username = 'admin'; password = 'admin123' } | ConvertTo-Json)
+    }
+    catch {
+        $errors.Add("登录接口失败: $($_.Exception.Message)")
+    }
+    if ($login -and $login.data.token) {
+        $tokenJson = $login.data.token | ConvertTo-Json -Compress
+        $userJson = $login.data.user | ConvertTo-Json -Compress -Depth 10
+        Eval "localStorage.setItem('liteerp_token', $tokenJson); localStorage.setItem('liteerp_user', '$($userJson -replace "'", "\'")')" | Out-Null
+        Write-Host "  登录: OK"
+    }
+    else {
+        $errors.Add("登录返回异常: $($login | ConvertTo-Json -Depth 5 -Compress)")
+    }
+    # 刷新放到单独的 evaluate：reload 会把当前执行上下文连同返回值一起销毁
+    Eval "location.hash = '#/dashboard'; location.reload()" | Out-Null
+    Start-Sleep -Seconds 6
+
+    $dash = Eval 'JSON.stringify({ cards: document.querySelectorAll(".stat-card").length, menu: document.querySelectorAll(".el-menu-item, .el-sub-menu").length })'
+    Write-Host "  看板: $dash"
+    if ($dash -notmatch '"cards":8') { $errors.Add("看板 KPI 卡不是 8 张: $dash") }
+    if ($dash -notmatch '"menu":([2-9]\d|\d{3})') { $errors.Add("左侧菜单项偏少: $dash") }
+    Shot '02-dashboard'
+
+    # 3) 物料档案
+    Eval "location.hash = '#/md/materials'" | Out-Null
+    Start-Sleep -Seconds 4
+    $table = Eval 'JSON.stringify({ rows: document.querySelectorAll(".el-table__body-wrapper tr").length, icons: document.querySelectorAll(".el-icon svg").length })'
+    Write-Host "  物料: $table"
+    if ($table -notmatch '"rows":[1-9]') { $errors.Add("物料表格没有行: $table") }
+    if ($table -notmatch '"icons":[1-9]') { $errors.Add("图标没有渲染: $table") }
+    Shot '10-materials-unit'
+
+    # 4) 系统设置：备份入口必须在（接口做了但界面没入口，等于没做）
+    Eval "location.hash = '#/system/settings'" | Out-Null
+    Start-Sleep -Seconds 4
+    $settings = Eval 'JSON.stringify({ backup: document.body.innerText.includes("数据备份"), buttons: [...document.querySelectorAll("button")].map(b => b.innerText.trim()).filter(Boolean) })'
+    Write-Host "  设置: $settings"
+    if ($settings -notmatch '"backup":true') { $errors.Add("系统设置页缺少备份入口: $settings") }
+    Shot '12-backup'
+
+    if ($errors.Count -gt 0) {
+        Write-Host "失败 $($errors.Count) 项："
+        $errors | Select-Object -First 10 | ForEach-Object { Write-Host "   - $_" }
+        exit 1
+    }
+    Write-Host "前端回归全部通过（控制台无 error）"
+}
+finally {
+    if ($ws) { $ws.Dispose() }
+    if ($proc -and -not $proc.HasExited) { $proc.Kill() }
+}

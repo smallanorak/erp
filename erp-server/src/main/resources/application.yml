@@ -35,10 +35,14 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics 只对管理员开放（见 SecurityConfig），用来回答"到底哪一步慢"
+        include: health,info,metrics
   endpoint:
     health:
       show-details: never
+  metrics:
+    tags:
+      application: lite-erp
 
 liteerp:
   jwt:
@@ -53,3 +57,6 @@ logging:
   level:
     root: info
     com.liteerp: info
+  pattern:
+    # traceId 直接进日志行，用户报错时把响应里的 traceId 发过来即可定位
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{28} - %msg%n"

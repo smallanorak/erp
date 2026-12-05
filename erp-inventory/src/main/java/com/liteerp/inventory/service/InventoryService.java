@@ -120,7 +120,19 @@ public class InventoryService {
         BigDecimal unitCost;
         BigDecimal amount;
         if (direction > 0) {
-            BigDecimal inCost = cmd.getUnitCost() == null ? BigDecimal.ZERO : cmd.getUnitCost();
+            // 红冲链路（或任何"把货加回来"的单据）如果没带成本，绝不能按 0 计：
+            // 那会把库存金额越冲越少，账面上货还在、钱没了。
+            // 缺少成本时按当前移动平均价回补，是唯一能保持金额守恒的取法。
+            BigDecimal inCost;
+            if (cmd.getUnitCost() != null) {
+                inCost = cmd.getUnitCost();
+            } else {
+                inCost = nvl(stock.getAvgCost());
+                if (inCost.signum() == 0 && !BizType.STOCK_INIT.equals(bizType)) {
+                    log.warn("入库未带成本且当前无平均价，按 0 记账 docNo={} bizType={}",
+                            cmd.getDocNo(), bizType);
+                }
+            }
             amount = cmd.getQty().multiply(inCost).setScale(2, RoundingMode.HALF_UP);
             BigDecimal oldAmount = before.multiply(nvl(stock.getAvgCost()));
             BigDecimal totalQty = before.add(cmd.getQty());
