@@ -4,6 +4,9 @@
       <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
         start-placeholder="开始日期" end-placeholder="结束日期" style="width: 260px" @change="loadAll" />
       <el-button @click="loadAll">刷新</el-button>
+      <el-button v-if="can('rpt:view')" type="primary" plain @click="exportCurrent">
+        <el-icon><Download /></el-icon>导出当前表
+      </el-button>
       <div class="spacer"></div>
       <span class="muted">口径：销售额取已确认出库；毛利 = 销售额 - 出库成本；库存金额 = 数量 × 平均成本</span>
     </div>
@@ -103,7 +106,12 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { reportApi } from '../../api'
+import { ElMessage } from 'element-plus'
+import { reportApi, exportApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const range = ref(defaultRange())
 const tab = ref('gross')
@@ -168,6 +176,21 @@ async function loadPrice() {
 }
 async function loadAll() {
   await Promise.all([loadOverview(), loadGross(), loadTurnover(), loadPrice()])
+}
+
+/** 导出跟着当前 tab 走：看的是哪张表，导出的就是哪张，不用再选一次 */
+async function exportCurrent() {
+  const p = params()
+  if (tab.value === 'gross') {
+    await exportApi.grossProfit({ ...p, groupBy: groupBy.value })
+  } else if (tab.value === 'turnover') {
+    await exportApi.turnover(p)
+  } else if (tab.value === 'price') {
+    await exportApi.priceTrend(p)
+  } else {
+    await exportApi.overview(p)
+  }
+  ElMessage.success('已开始下载')
 }
 
 onMounted(loadAll)

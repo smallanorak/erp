@@ -36,6 +36,15 @@ public class MdMaterial extends BaseEntity implements CodedEntity {
     @Schema(description = "计量单位名称，冗余存储便于单据展示")
     private String unitName;
 
+    @Schema(description = "副单位 ID，可空；用于按吨/桶/箱等大单位录入")
+    private Long auxUnitId;
+
+    @Schema(description = "副单位名称")
+    private String auxUnitName;
+
+    @Schema(description = "换算率：1 副单位 = aux_rate 主单位。例如主单位公斤、副单位吨，则 1000")
+    private BigDecimal auxRate;
+
     @Schema(description = "条码")
     private String barcode;
 

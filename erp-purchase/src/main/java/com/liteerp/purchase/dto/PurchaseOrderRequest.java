@@ -44,6 +44,9 @@ public class PurchaseOrderRequest {
         @NotNull(message = "单价不能为空")
         private BigDecimal price;
 
+        @Schema(description = "录入单位：留空按物料主单位；可填副单位（如吨），按换算率折算")
+        private String unit;
+
         private String remark;
     }
 }

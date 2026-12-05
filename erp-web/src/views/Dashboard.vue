@@ -86,12 +86,17 @@
         <el-button @click="$router.push('/md/materials')">物料档案</el-button>
       </div>
     </div>
+
+    <SetupWizard ref="wizard" />
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { inventoryApi } from '../api'
+import SetupWizard from '../components/SetupWizard.vue'
+
+const wizard = ref()
 
 const summary = ref({})
 const warnings = ref([])
@@ -114,7 +119,11 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // 新装的库先别让人对着八个 0 发呆，引导一次就好
+  wizard.value?.maybeShow()
+})
 </script>
 
 <style scoped>

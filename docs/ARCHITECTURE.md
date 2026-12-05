@@ -659,6 +659,26 @@ public final class DocumentEvent {
 
 ---
 
+#### ADR-021：多单位只在录入入口折算，库存只认主单位
+
+`md_material.unit_*` 永远是库存主单位，`inv_stock` / `inv_txn` / 成本 / 报表全部只用它。副单位（吨、桶、箱）与换算率 `aux_rate` 只服务于录入：单据行保存了 `input_unit / input_qty / input_rate`，落库时把数量和单价折算成主单位。
+
+原因：如果把换算率乘遍全系统，每条库存流水都可能带着不同单位，期末一定会有人问"这 3 到底是 3 吨还是 3 公斤"。折算点越少，账越不可能错位。反向代价是打印时要同时显示"2 吨"和"2000 公斤"，这个代价换来的是所有历史报表口径统一，值得。
+
+副单位只在采购订单、采购入库、销售订单、销售出库四处生效；退货、调拨、盘点一律按主单位，因为它们本来就该在"同一批货"上做加减。
+
+#### ADR-022：方言相关的 DDL 用 Java 迁移
+
+V11 要把 `uk_user_username`（全局唯一）改成 `(tenant_id, username)` 租户内唯一。删索引的语法 H2 与 MySQL 不通用：H2 是 `drop index if exists x`，MySQL 必须 `drop index x on t` 且没有 `IF EXISTS`。写在 SQL 迁移里，换一个库就炸。
+
+所以 V11 写成 `BaseJavaMigration`，在 `migrate()` 里按 `DatabaseMetaData.getDatabaseProductName()` 分支。这是本项目唯一的 Java 迁移，其余一律 SQL——能用 SQL 表达的就别写 Java。
+
+#### ADR-023：用户名唯一性限定在租户内
+
+V1 的 `create unique index uk_user_username on sys_user (username)` 单租户时代没问题，多租户下是真 bug：第二个租户想用 `admin` 就建号失败。跨租户隔离测试把它抓了出来（`TenantIsolationTest`），V11 修正为 `(tenant_id, username)`，登录查询也按用户名取第一条即可，因为租户内已经唯一。
+
+---
+
 ## 十一、工程规范
 
 | 项 | 约定 |
@@ -669,7 +689,7 @@ public final class DocumentEvent {
 | 金额 | `BigDecimal`，`scale` 显式指定（金额 2 位，成本 4 位） |
 | 异常 | 可预期失败抛 `BizException`，禁止 `return Result.fail()` 穿透业务层 |
 | 注释 | 解释"为什么这么做"，不复述代码"做了什么" |
-| 迁移 | 一律 Flyway `V{n}__xxx.sql`，禁止口头 DDL、禁止启动时自动建表 |
+| 迁移 | 一律 Flyway `V{n}__xxx.sql`，禁止口头 DDL、禁止启动时自动建表；方言相关 DDL 才允许写 Java 迁移 |
 
 ---
 

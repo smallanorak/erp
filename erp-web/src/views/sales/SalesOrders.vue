@@ -80,6 +80,13 @@
               </el-select>
             </template>
           </el-table-column>
+          <el-table-column label="单位" width="110">
+            <template #default="{ row }">
+              <el-select v-model="row.unit" size="small" style="width: 100%" @change="(v) => onUnitChange(row, v)">
+                <el-option v-for="u in unitOptions(row)" :key="u" :label="u" :value="u" />
+              </el-select>
+            </template>
+          </el-table-column>
           <el-table-column label="数量" width="130">
             <template #default="{ row }">
               <el-input-number v-model="row.qty" :min="0.0001" :precision="4" :controls="false" style="width: 100%" />
@@ -88,6 +95,11 @@
           <el-table-column label="单价" width="130">
             <template #default="{ row }">
               <el-input-number v-model="row.price" :min="0" :precision="4" :controls="false" style="width: 100%" />
+            </template>
+          </el-table-column>
+          <el-table-column label="折合" width="130" align="right">
+            <template #default="{ row }">
+              <span class="muted">{{ mainQtyText(row) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="金额" width="120" align="right">
@@ -99,7 +111,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-button class="add-row" @click="form.items.push({ materialId: null, qty: 1, price: 0 })">+ 添加明细行</el-button>
+        <el-button class="add-row" @click="form.items.push({ materialId: null, qty: 1, price: 0, unit: '', _rate: 1 })">+ 添加明细行</el-button>
         <div class="total-line">合计：<strong>{{ money(formTotal) }}</strong></div>
       </el-form>
       <template #footer>
@@ -160,6 +172,12 @@
         <el-table-column prop="materialCode" label="编码" width="110" />
         <el-table-column prop="materialName" label="物料" min-width="160" />
         <el-table-column prop="qty" label="数量" width="100" align="right" />
+        <el-table-column label="录入" width="120" align="right">
+          <template #default="{ row }">
+            {{ row.inputQty ? `${row.inputQty} ${row.inputUnit}` : '—' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="unitName" label="主单位" width="80" />
         <el-table-column prop="shippedQty" label="已出库" width="100" align="right" />
         <el-table-column prop="price" label="单价" width="100" align="right" />
         <el-table-column prop="amount" label="金额" width="110" align="right" />
@@ -226,9 +244,40 @@ function reload() {
   load()
 }
 
+// ---------- 多单位 ----------
+
+function materialOf(row) {
+  return materials.value.find((m) => m.id === row.materialId)
+}
+
+function unitOptions(row) {
+  const m = materialOf(row)
+  if (!m) return []
+  return m.auxUnitName ? [m.unitName, m.auxUnitName] : [m.unitName]
+}
+
+function onUnitChange(row, unit) {
+  const oldRate = Number(row._rate || 1)
+  const m = materialOf(row)
+  const newRate = unit && m?.auxUnitName === unit ? Number(m.auxRate || 1) : 1
+  if (oldRate > 0 && newRate > 0 && oldRate !== newRate) {
+    row.price = Number(((Number(row.price || 0) * newRate) / oldRate).toFixed(4))
+  }
+  row._rate = newRate
+}
+
+function mainQtyText(row) {
+  const m = materialOf(row)
+  if (!m || !m.auxUnitName || row.unit !== m.auxUnitName) return ''
+  return `= ${(Number(row.qty || 0) * Number(m.auxRate || 1)).toFixed(4)} ${m.unitName}`
+}
+
 function onMaterialChange(row, materialId) {
   const material = materials.value.find((m) => m.id === materialId)
-  if (material && !row.price) {
+  if (!material) return
+  row.unit = material.unitName
+  row._rate = 1
+  if (!row.price) {
     row.price = Number(material.salePrice || 0)
   }
 }
@@ -253,7 +302,13 @@ async function openEdit(row) {
     warehouseId: data.order.warehouseId,
     orderDate: data.order.orderDate,
     remark: data.order.remark,
-    items: data.items.map((i) => ({ materialId: i.materialId, qty: Number(i.qty), price: Number(i.price) }))
+    items: data.items.map((i) => ({
+      materialId: i.materialId,
+      qty: Number(i.inputQty ?? i.qty),
+      unit: i.inputUnit || i.unitName,
+      price: Number((Number(i.price) * Number(i.inputRate ?? 1)).toFixed(4)),
+      _rate: Number(i.inputRate ?? 1)
+    }))
   })
   editVisible.value = true
 }
@@ -265,7 +320,10 @@ async function save() {
   }
   saving.value = true
   try {
-    await salesApi.saveOrder({ ...form })
+    await salesApi.saveOrder({
+      ...form,
+      items: form.items.map(({ _rate, ...item }) => item)
+    })
     ElMessage.success('已保存草稿')
     editVisible.value = false
     load()

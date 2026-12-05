@@ -206,8 +206,9 @@ function openEdit(row) {
 function onSelectChange(field, val) {
   if (!field.options) return
   const opt = field.options.find((o) => o.value === val)
-  if (opt && field.linkedProp) {
-    form[field.linkedProp] = opt.label
+  if (field.linkedProp) {
+    // 清空下拉时同步清掉冗余名称，否则"取消了副单位"还会带着旧名称提交
+    form[field.linkedProp] = opt ? opt.label : ''
   }
 }
 

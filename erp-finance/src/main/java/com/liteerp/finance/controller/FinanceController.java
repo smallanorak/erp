@@ -36,8 +36,12 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -53,6 +57,11 @@ public class FinanceController {
     private final InvoiceService invoiceService;
     private final ReportService reportService;
     private final StatementService statementService;
+
+    /** Excel 单元格允许空值：List.of 遇到 null 会直接抛异常，导出报表时字段为空很常见 */
+    private static List<Object> cells(Object... values) {
+        return new ArrayList<>(Arrays.asList(values));
+    }
 
     @Operation(summary = "应收应付分页")
     @GetMapping("/arap")
@@ -254,5 +263,113 @@ public class FinanceController {
                                                         @RequestParam(required = false) String startDate,
                                                         @RequestParam(required = false) String endDate) {
         return Result.ok(reportService.priceTrend(materialId, startDate, endDate));
+    }
+
+    // ---------------- 报表导出 ----------------
+    //
+    // 报表注定要被转发：老板发到微信群、财务贴进月报。所以口径必须跟着文件走，
+    // 否则拿到 Excel 的人只能靠猜"这个毛利含不含运费"。
+
+    @Operation(summary = "导出经营看板")
+    @PreAuthorize("hasAuthority('rpt:view')")
+    @GetMapping("/reports/overview/export")
+    public void exportOverview(@RequestParam(required = false) String startDate,
+                               @RequestParam(required = false) String endDate,
+                               HttpServletResponse response) {
+        Map<String, Object> r = reportService.overview(startDate, endDate);
+        List<List<Object>> rows = new ArrayList<>();
+        rows.add(cells("统计区间", r.get("startDate") + " ~ " + r.get("endDate")));
+        rows.add(cells("销售额（含税）", r.get("salesAmount")));
+        rows.add(cells("销售成本", r.get("salesCost")));
+        rows.add(cells("毛利", r.get("grossProfit")));
+        rows.add(cells("毛利率（%）", r.get("grossRate")));
+        rows.add(cells("销售单数", r.get("salesDocCount")));
+        rows.add(cells("销售退货金额", r.get("returnAmount")));
+        rows.add(cells("采购金额（含税）", r.get("purchaseAmount")));
+        rows.add(cells("采购单数", r.get("purchaseDocCount")));
+        rows.add(cells("应收余额", r.get("receivable")));
+        rows.add(cells("应付余额", r.get("payable")));
+        rows.add(cells("库存金额（移动加权平均）", r.get("stockAmount")));
+        rows.add(cells("逾期应收", r.get("overdueReceivable")));
+        rows.add(cells("", ""));
+        rows.add(cells("口径说明", "销售额/成本均含税；毛利 = 销售额 − 销售成本；"
+                + "应收应付为未结清余额；库存金额按移动加权平均单价计算"));
+        ExcelExporter.send(response, "经营看板-" + LocalDate.now(), "经营看板",
+                List.of("指标", "数值"), rows);
+    }
+
+    @Operation(summary = "导出毛利报表")
+    @PreAuthorize("hasAuthority('rpt:view')")
+    @GetMapping("/reports/gross-profit/export")
+    public void exportGrossProfit(@RequestParam(defaultValue = "customer") String groupBy,
+                                  @RequestParam(required = false) String startDate,
+                                  @RequestParam(required = false) String endDate,
+                                  HttpServletResponse response) {
+        List<Map<String, Object>> data = reportService.grossProfit(groupBy, startDate, endDate);
+        boolean byMaterial = "material".equals(groupBy);
+        List<String> headers = byMaterial
+                ? List.of("物料编码", "物料名称", "数量", "销售额", "成本", "毛利", "毛利率（%）")
+                : List.of("客户", "单据数", "销售额", "成本", "毛利", "毛利率（%）");
+        List<List<Object>> rows = new ArrayList<>();
+        for (Map<String, Object> row : data) {
+            List<Object> line = new ArrayList<>();
+            if (byMaterial) {
+                line.add(row.get("code"));
+            }
+            line.add(row.get("name"));
+            if (byMaterial) {
+                line.add(row.get("qty"));
+            } else {
+                line.add(row.get("docCount"));
+            }
+            line.add(row.get("salesAmount"));
+            line.add(row.get("costAmount"));
+            line.add(row.get("grossProfit"));
+            line.add(row.get("grossRate"));
+            rows.add(line);
+        }
+        rows.add(cells("口径说明：销售额与成本均含税，毛利率 = 毛利 ÷ 销售额"));
+        ExcelExporter.send(response, "毛利报表-" + LocalDate.now(), "毛利",
+                headers, rows);
+    }
+
+    @Operation(summary = "导出库存周转")
+    @PreAuthorize("hasAuthority('rpt:view')")
+    @GetMapping("/reports/turnover/export")
+    public void exportTurnover(@RequestParam(required = false) String startDate,
+                               @RequestParam(required = false) String endDate,
+                               HttpServletResponse response) {
+        List<List<Object>> rows = new ArrayList<>();
+        for (Map<String, Object> row : reportService.inventoryTurnover(startDate, endDate)) {
+            rows.add(cells(
+                    row.get("code"), row.get("name"),
+                    row.get("outQty"), row.get("outCost"),
+                    row.get("stockQty"), row.get("stockAmount"),
+                    row.get("turnoverDays") == null ? "无出库" : row.get("turnoverDays"),
+                    Boolean.TRUE.equals(row.get("idle")) ? "积压" : ""));
+        }
+        rows.add(cells("口径说明：周转天数 = 期末库存金额 ÷ 日均出库成本；标记「积压」表示区间内零出库"));
+        ExcelExporter.send(response, "库存周转-" + LocalDate.now(), "周转",
+                List.of("物料编码", "物料名称", "出库数量", "出库成本",
+                        "期末库存数量", "期末库存金额", "周转天数", "提示"), rows);
+    }
+
+    @Operation(summary = "导出采购价格趋势")
+    @PreAuthorize("hasAuthority('rpt:view')")
+    @GetMapping("/reports/price-trend/export")
+    public void exportPriceTrend(@RequestParam(required = false) Long materialId,
+                                 @RequestParam(required = false) String startDate,
+                                 @RequestParam(required = false) String endDate,
+                                 HttpServletResponse response) {
+        List<List<Object>> rows = new ArrayList<>();
+        for (Map<String, Object> row : reportService.priceTrend(materialId, startDate, endDate)) {
+            rows.add(cells(row.get("code"), row.get("name"), row.get("bizMonth"),
+                    row.get("qty"), row.get("amount"),
+                    row.get("avgPrice"), row.get("minPrice"), row.get("maxPrice")));
+        }
+        rows.add(cells("口径说明：按入库单的实际入库日期归月，单价为主单位口径"));
+        ExcelExporter.send(response, "采购价格趋势-" + LocalDate.now(), "价格趋势",
+                List.of("物料编码", "物料名称", "月份", "入库数量", "入库金额",
+                        "平均单价", "最低单价", "最高单价"), rows);
     }
 }

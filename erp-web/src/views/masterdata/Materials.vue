@@ -9,6 +9,12 @@ import MasterDataTable from '../../components/MasterDataTable.vue'
 
 const units = ref([])
 
+// 有副单位时把换算关系直接显示在列表里，省得点开才知道 1 吨等于多少
+function unitLabel(row) {
+  if (!row.auxUnitName) return row.unitName || '—'
+  return `${row.unitName} · 1${row.auxUnitName}=${row.auxRate}${row.unitName}`
+}
+
 onMounted(async () => {
   units.value = await unitApi.list()
 })
@@ -18,7 +24,7 @@ const columns = [
   { prop: 'name', label: '物料名称', minWidth: 160 },
   { prop: 'spec', label: '规格型号', minWidth: 150 },
   { prop: 'category', label: '分类', width: 100 },
-  { prop: 'unitName', label: '单位', width: 70 },
+  { prop: 'unitName', label: '单位', width: 200, formatter: unitLabel },
   { prop: 'purchasePrice', label: '参考进价', width: 110, align: 'right' },
   { prop: 'salePrice', label: '参考售价', width: 110, align: 'right' },
   { prop: 'safetyStock', label: '安全库存', width: 110, align: 'right' },
@@ -47,6 +53,21 @@ const fields = computed(() => [
     type: 'select',
     linkedProp: 'unitName',
     options: units.value.map((u) => ({ value: u.id, label: u.name }))
+  },
+  {
+    prop: 'auxUnitId',
+    label: '副单位',
+    type: 'select',
+    linkedProp: 'auxUnitName',
+    options: units.value.map((u) => ({ value: u.id, label: u.name }))
+  },
+  {
+    prop: 'auxRate',
+    label: '换算率',
+    type: 'number',
+    precision: 6,
+    default: 1,
+    placeholder: '1 副单位 = ? 主单位'
   },
   { prop: 'barcode', label: '条码' },
   { prop: 'purchasePrice', label: '参考进价', type: 'number' },
