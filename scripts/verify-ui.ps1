@@ -14,7 +14,9 @@
 param(
     [string]$BaseUrl = 'http://127.0.0.1:4180',
     [string]$OutDir = (Join-Path $PSScriptRoot '..\docs\screenshots'),
-    [int]$Port = 9340
+    [int]$Port = 9340,
+    # 对着空库跑时打开：断言首启向导出现，并真的把样例数据导进去
+    [switch]$WizardCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -145,6 +147,34 @@ try {
     if ($dash -notmatch '"menu":([2-9]\d|\d{3})') { $errors.Add("左侧菜单项偏少: $dash") }
     Shot '02-dashboard'
 
+    # 2b) 空库专用：首启向导必须自己弹出来，且"导入一套样例数据"点下去真的能落地
+    #     非空库跑这套断言会误报，所以做成开关，默认只跑常规回归
+    if ($WizardCheck) {
+        Start-Sleep -Seconds 2
+        $wiz = Eval 'JSON.stringify({ dialog: !!document.querySelector(".el-dialog"), sample: document.body.innerText.includes("导入一套样例数据") })'
+        Write-Host "  首启向导: $wiz"
+        if ($wiz -notmatch '"dialog":true') { $errors.Add("空库没有弹出首启向导: $wiz") }
+        if ($wiz -notmatch '"sample":true') { $errors.Add("首启向导缺少导入样例入口: $wiz") }
+        Shot '09-setup-wizard'
+
+        $clicked = Eval '(() => { const b = [...document.querySelectorAll(".el-dialog button")].find(x => x.innerText.includes("导入样例")); if (!b) return "no-button"; b.click(); return "clicked" })()'
+        Start-Sleep -Seconds 2
+        $confirmed = Eval '(() => { const b = [...document.querySelectorAll(".el-message-box button")].find(x => x.innerText.includes("导入")); if (!b) return "no-confirm"; b.click(); return "clicked" })()'
+        Start-Sleep -Seconds 10
+        Write-Host "  导入样例: $clicked / $confirmed"
+        if ($clicked -ne 'clicked') { $errors.Add("点不到导入样例按钮: $clicked") }
+        if ($confirmed -ne 'clicked') { $errors.Add("确认弹窗点不到导入: $confirmed") }
+
+        if ($login -and $login.data.token) {
+            $auth = @{ Authorization = "Bearer $($login.data.token)" }
+            $overview = (Invoke-RestMethod -Uri "$BaseUrl/api/fin/reports/overview" -Headers $auth).data
+            $stock = (Invoke-RestMethod -Uri "$BaseUrl/api/inv/stocks?page=1&size=1" -Headers $auth).data.total
+            Write-Host "  样例落地: 销售额=$($overview.salesAmount) 库存行=$stock"
+            if ([double]$overview.salesAmount -le 0) { $errors.Add("导入样例后销售额仍为 0: $($overview.salesAmount)") }
+            if ([int]$stock -le 0) { $errors.Add("导入样例后库存仍为空: $stock") }
+        }
+    }
+
     # 3) 物料档案
     Eval "location.hash = '#/md/materials'" | Out-Null
     Start-Sleep -Seconds 4
@@ -168,6 +198,18 @@ try {
     if ($gate -notmatch '"credit":true') { $errors.Add("销售订单表单没有显示客户授信: $gate") }
     if ($gate -notmatch '"saveBtn":true') { $errors.Add("销售订单表单缺少保存草稿按钮: $gate") }
     Shot '13-credit-floor'
+
+    # 3b-2) 采购订单：编辑弹窗拆成子组件后，供应商和明细表仍在
+    Eval "location.hash = '#/pur/orders'" | Out-Null
+    Start-Sleep -Seconds 4
+    $purOpened = Eval '(() => { const b = [...document.querySelectorAll("button")].find(x => x.innerText.includes("新建")); if (!b) return "no-button"; b.click(); return "clicked" })()'
+    Start-Sleep -Seconds 3
+    $purForm = Eval 'JSON.stringify({ opened: !!document.querySelector(".el-dialog"), supplier: document.body.innerText.includes("供应商"), addRow: [...document.querySelectorAll(".el-dialog button")].some(b => b.innerText.includes("添加明细行")), saveBtn: [...document.querySelectorAll(".el-dialog button")].some(b => b.innerText.includes("保存草稿")) })'
+    Write-Host "  采购订单: $purOpened / $purForm"
+    if ($purOpened -ne 'clicked') { $errors.Add("采购订单页找不到新建按钮: $purOpened") }
+    if ($purForm -notmatch '"supplier":true') { $errors.Add("采购订单表单没有供应商字段: $purForm") }
+    if ($purForm -notmatch '"addRow":true') { $errors.Add("采购订单表单缺少添加明细行: $purForm") }
+    if ($purForm -notmatch '"saveBtn":true') { $errors.Add("采购订单表单缺少保存草稿按钮: $purForm") }
 
     # 3c) 经营报表：库龄与趋势图必须在页面上（接口做了、页面没入口，等于没做）
     Eval "location.hash = '#/fin/reports'" | Out-Null
@@ -210,7 +252,8 @@ try {
     if ($settings -notmatch '"digest":true') { $errors.Add("系统设置页缺少经营日报推送入口: $settings") }
     $latest = Eval 'document.body.innerText.includes("最近一次")'
     Write-Host "  最近备份提示: $latest"
-    if ($latest -ne 'true') { $errors.Add("设置页没有显示最近一次备份时间") }
+    # 空库从没备份过，没有"最近一次"是正确表现，只在常规回归里断言
+    if (-not $WizardCheck -and $latest -ne 'true') { $errors.Add("设置页没有显示最近一次备份时间") }
     Shot '12-backup'
 
     # 4b) 移动端：库存 / 收货 / 发货三个页签，收货发货要能查到草稿单

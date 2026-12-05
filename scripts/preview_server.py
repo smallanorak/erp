@@ -29,8 +29,10 @@ def make_handler(backend):
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else None
             req = urllib.request.Request(url, data=body, method=self.command)
+            # Origin 不透传：预览服务器对浏览器就是同源服务端，真实部署由 nginx 承担同一角色。
+            # 透传会让后端按跨域处理，POST 因 Origin 不在白名单被 CORS 过滤器拒成 403。
             for k, v in self.headers.items():
-                if k.lower() not in ("host", "content-length", "accept-encoding"):
+                if k.lower() not in ("host", "content-length", "accept-encoding", "origin", "referer"):
                     req.add_header(k, v)
             try:
                 with urllib.request.urlopen(req, timeout=600) as resp:
