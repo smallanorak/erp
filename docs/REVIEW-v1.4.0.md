@@ -162,7 +162,7 @@
 | 界面截图 | `pwsh scripts/screenshot.ps1` | 8 张，`docs/screenshots/` |
 | 发布 | `git push` + tag + Release | [v1.4.0](https://github.com/smallanorak/erp/releases/tag/v1.4.0)，jar 已上传 71.5MB |
 
-**未验证项（必须说清）**：Docker 镜像与 compose **未实跑**——`Dockerfile.web`、`docker-compose.yml` 与 CI 的镜像构建只经过静态检查，首次 `docker compose up --build` 需要人工确认一次（预计问题集中在 nginx 反代与镜像内时区）。
+**未验证项（必须说清）**：Docker 镜像与 compose **未实跑**——本机 Docker Desktop 守护进程启动失败（`Docker Desktop is unable to start`，CLI 29.10.1 在但 daemon 不可用），所以 `Dockerfile.web`、`docker-compose.yml` 与 CI 的镜像构建只经过静态检查。首次 `docker compose up --build` 需要人工确认一次，预计问题集中在：容器内 Maven 依赖下载（离线/代理）、nginx 反代路径、镜像内时区。
 
 ---
 
