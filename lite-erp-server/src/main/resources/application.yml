@@ -52,6 +52,16 @@ liteerp:
     ttl-hours: 12
   cors:
     allowed-origins: ${LITEERP_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
+  faq:
+    # FAQ Platform 接入：AppSecret 只在后端，前端走 /api/faq/** 同源代理
+    enabled: ${LITEERP_FAQ_ENABLED:true}
+    base-url: ${LITEERP_FAQ_BASE_URL:http://localhost:8080}
+    app-id: ${LITEERP_FAQ_APP_ID:demo-app}
+    app-secret: ${LITEERP_FAQ_APP_SECRET:demo-secret-please-change}
+    title: ${LITEERP_FAQ_TITLE:智能助手}
+    greeting: ${LITEERP_FAQ_GREETING:你好，我是 LiteERP 智能助手，请问有什么可以帮你？}
+    timeout-ms: ${LITEERP_FAQ_TIMEOUT_MS:8000}
+    max-attempts: ${LITEERP_FAQ_MAX_ATTEMPTS:2}
 
 logging:
   level:
