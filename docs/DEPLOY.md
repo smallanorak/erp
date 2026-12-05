@@ -170,7 +170,7 @@ docker compose down -v            # 停止并删除数据（危险）
 | `DB_POOL_SIZE` | `20` | Hikari 最大连接数 |
 | `LITEERP_JWT_SECRET` | 内置占位串 | **生产必须换** |
 | `LITEERP_ADMIN_PASSWORD` | `admin123` | 仅在 admin 不存在时生效 |
-| `LITEERP_CORS_ORIGINS` | `localhost:5173` 等 | 允许的跨域来源，逗号分隔 |
+| `LITEERP_CORS_ORIGINS` | `localhost:5173` 等 | 允许的跨域来源，逗号分隔；**禁止配 `*`**（会与携带凭据的 CORS 组合成任意源可用） |
 
 ---
 
@@ -182,7 +182,7 @@ docker compose down -v            # 停止并删除数据（危险）
 - [ ] `LITEERP_ADMIN_PASSWORD` 已替换，且首次登录后立即改密码
 - [ ] MySQL 使用独立账号，未使用 root
 - [ ] 前置 Nginx 启用 HTTPS，HTTP 强制跳转
-- [ ] `LITEERP_CORS_ORIGINS` 收敛到真实域名，不保留 `localhost`
+- [ ] `LITEERP_CORS_ORIGINS` 收敛到真实域名，不保留 `localhost`，且没有配 `*`
 - [ ] 数据库定时备份已配置并**实际恢复演练过一次**
 - [ ] 服务器时区为 `Asia/Shanghai`，MySQL 时区 `+08:00`
 - [ ] 日志目录有磁盘空间告警

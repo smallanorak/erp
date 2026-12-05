@@ -8,6 +8,10 @@ LiteERP 样例数据脚本（幂等，可重复执行）。
     向导里点按钮走的是后端 /api/system/sample/import，内容与本脚本同一套：
     3 个客户、5 个物料、2 张单据（1 张采购入库 + 1 张销售出库）。
 
+注意：
+    本脚本内置 admin / admin123，只对应 dev 默认口令，仅限本地开发与回归环境；
+    严禁对生产账套执行——生产应使用 LITEERP_ADMIN_PASSWORD 设置的口令并先改密。
+
 用法：
     BASE_URL=http://127.0.0.1:8088 python3 scripts/seed_demo.py
 
@@ -62,7 +66,10 @@ def find_one(path, code, token):
         page = ok("GET", f"{path}?page=1&size=200&keyword={code}", None, token)
     except SystemExit:
         return None
-    rows = page.get("records") or page.get("list") or [] if isinstance(page, dict) else (page or [])
+    if isinstance(page, dict):
+        rows = page.get("records") or page.get("list") or []
+    else:
+        rows = page or []
     for row in rows:
         if row.get("code") == code:
             return row.get("id")

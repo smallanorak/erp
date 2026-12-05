@@ -1,6 +1,7 @@
 package com.liteerp.sample;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.liteerp.common.context.TenantContext;
 import com.liteerp.masterdata.entity.MdCustomer;
 import com.liteerp.masterdata.entity.MdMaterial;
 import com.liteerp.masterdata.entity.MdSupplier;
@@ -25,6 +26,7 @@ import com.liteerp.sales.service.SalesOrderService;
 import com.liteerp.sales.service.SalesShipmentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +35,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 内置样例数据：3 个客户、5 个物料、2 张单据。
@@ -59,8 +62,9 @@ public class SampleDataService {
     private final SalesShipmentService salesShipmentService;
     private final PurOrderMapper purOrderMapper;
     private final SalOrderMapper salOrderMapper;
+    private final JdbcTemplate jdbcTemplate;
 
-    /** 导入结果，直接回给向导展示"导了几个什么" */
+    /** 导入结果：字段是"导入完成后的账套现状"，skippedExisting 表示因已有单据而跳过建单 */
     public record SampleResult(int customers, int materials, int purchaseDocs, int salesDocs,
                                boolean skippedExisting) {
     }
@@ -81,6 +85,9 @@ public class SampleDataService {
 
     @Transactional(rollbackFor = Exception.class)
     public SampleResult importSample() {
+        // 先锁住账套行，让同一租户的导入串行化：并发点导入时，后到的请求会等在这里，
+        // 等第一个提交后再读 hasPurchase/hasSales，就不会各建一套单。
+        lockTenant();
         LocalDate today = LocalDate.now();
 
         Long pcs = unit("PCS", "个");
@@ -112,6 +119,9 @@ public class SampleDataService {
             purchaseOrderService.confirm(orderId);
 
             List<PurOrderItem> items = purchaseOrderService.detail(orderId).getItems();
+            Map<Long, Integer> batchById = materialService.listByIds(
+                            items.stream().map(PurOrderItem::getMaterialId).distinct().toList())
+                    .stream().collect(Collectors.toMap(MdMaterial::getId, MdMaterial::getBatchManaged));
             List<PurchaseReceiptRequest.Item> receiptItems = new ArrayList<>();
             for (PurOrderItem item : items) {
                 PurchaseReceiptRequest.Item row = new PurchaseReceiptRequest.Item();
@@ -123,7 +133,7 @@ public class SampleDataService {
                     row.setBatchNo("B2401-C09");
                     // 生产日期一年十个月前 + 730 天保质期 ≈ 还剩 30 天，用来演示临期预警
                     row.setProductionDate(today.minusDays(700));
-                } else if (Integer.valueOf(1).equals(materialService.getById(item.getMaterialId()).getBatchManaged())) {
+                } else if (Integer.valueOf(1).equals(batchById.get(item.getMaterialId()))) {
                     row.setBatchNo("B" + item.getMaterialCode().replace("-", "") + "-01");
                 }
                 receiptItems.add(row);
@@ -145,6 +155,9 @@ public class SampleDataService {
             salesOrderService.confirm(orderId);
 
             List<SalOrderItem> items = salesOrderService.detail(orderId).getItems();
+            Map<Long, Integer> batchById = materialService.listByIds(
+                            items.stream().map(SalOrderItem::getMaterialId).distinct().toList())
+                    .stream().collect(Collectors.toMap(MdMaterial::getId, MdMaterial::getBatchManaged));
             List<SalesShipmentRequest.Item> shipmentItems = new ArrayList<>();
             for (SalOrderItem item : items) {
                 SalesShipmentRequest.Item row = new SalesShipmentRequest.Item();
@@ -152,7 +165,7 @@ public class SampleDataService {
                 row.setMaterialId(item.getMaterialId());
                 row.setQty(item.getQty());
                 row.setPrice(item.getPrice());
-                if (Integer.valueOf(1).equals(materialService.getById(item.getMaterialId()).getBatchManaged())) {
+                if (Integer.valueOf(1).equals(batchById.get(item.getMaterialId()))) {
                     row.setBatchNo("B" + item.getMaterialCode().replace("-", "") + "-01");
                 }
                 shipmentItems.add(row);
@@ -167,8 +180,25 @@ public class SampleDataService {
         }
 
         // cusB、cusC 只建客户不建单：报表"按客户"排行里能看出只做了一家的生意，符合样例定位
-        log.info("样例数据就绪：客户 3 家、物料 5 个、采购与销售单据各 {} 张", hasPurchase && hasSales ? 0 : 1);
-        return new SampleResult(3, 5, 1, 1, hasPurchase && hasSales);
+        SampleResult result = new SampleResult(
+                (int) customerService.count(),
+                (int) materialService.count(),
+                purOrderMapper.selectCount(new QueryWrapper<>()).intValue(),
+                salOrderMapper.selectCount(new QueryWrapper<>()).intValue(),
+                hasPurchase && hasSales);
+        log.info("样例数据就绪：客户 {}、物料 {}、采购单 {}、销售单 {}（跳过建单={}）",
+                result.customers(), result.materials(), result.purchaseDocs(), result.salesDocs(), result.skippedExisting());
+        return result;
+    }
+
+    /** 锁住账套行，让同一租户的导入请求串行，避免并发下重复建单 */
+    private void lockTenant() {
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null) {
+            throw new IllegalStateException("导入样例数据需要已认证的租户上下文");
+        }
+        jdbcTemplate.queryForObject(
+                "select id from sys_tenant where id = ? for update", Long.class, tenantId);
     }
 
     // ---------- 主数据：按编码复用 ----------
