@@ -299,6 +299,95 @@ def main():
 
     step("草稿单支持 PUT 修改", draft_edit)
 
+    def limited_sales_login():
+        """建一个只有 SALES 角色的账号。
+
+        闸门必须用一个"没有放行权限"的身份去试，否则管理员自己把闸门抬开了，
+        测试就变成了自娱自乐。
+        """
+        roles = ok("GET", "/api/system/roles", None, token)
+        sales_role = next((r for r in roles if r.get("code") == "SALES"), None)
+        expect(sales_role, "找不到内置 SALES 角色")
+        username = f"smoke_sales_{TAG}"
+        user_id = ok("POST", "/api/system/users", {
+            "username": username, "password": "Smoke#2026", "realName": "冒烟销售员",
+            "roleIds": [sales_role["id"]], "status": 1,
+        }, token)
+        state["limitedUserId"] = user_id
+        data = ok("POST", "/api/auth/login", {"username": username, "password": "Smoke#2026"})
+        expect(data.get("token"), "受限账号登录未返回 token")
+        return data["token"]
+
+    def floor_price_gate():
+        limited = limited_sales_login()
+        material = ok("GET", f"/api/md/materials/{state['materialId']}", None, token)
+        origin = material.get("minPrice")
+        material["minPrice"] = 999999
+        ok("POST", "/api/md/materials", material, token)
+        body = {
+            "customerId": state["customerId"], "warehouseId": state["wh1"], "orderDate": TODAY,
+            "items": [{"materialId": state["materialId"], "qty": 1, "price": 1}],
+        }
+        try:
+            blocked = False
+            try:
+                res = call("POST", "/api/sal/orders", body, limited)
+                blocked = res.get("code") != 0
+            except AssertionError:
+                blocked = True      # HTTP 4xx 也算拦住了
+            expect(blocked, "销售员低于最低售价下单，竟然保存成功了")
+
+            # 管理员持放行权限，同一张单应当能存下来（存完立即删，不污染演示数据）
+            override_id = ok("POST", "/api/sal/orders", body, token)
+            ok("DELETE", f"/api/sal/orders/{override_id}", None, token)
+        finally:
+            material["minPrice"] = origin if origin is not None else 0
+            ok("POST", "/api/md/materials", material, token)
+
+    step("最低售价闸门（销售员被拒、管理员可放行）", floor_price_gate)
+
+    def credit_gate():
+        limited = ok("POST", "/api/auth/login",
+                     {"username": f"smoke_sales_{TAG}", "password": "Smoke#2026"})["token"]
+        page = ok("GET", "/api/md/customers?page=1&size=1", None, token)
+        expect(page.get("records"), "没有可用的客户")
+        customer = page["records"][0]
+        snapshot = ok("GET", f"/api/sal/customers/{customer['id']}/credit", None, token)
+        for key in ("creditLimit", "outstanding", "available"):
+            expect(key in snapshot, f"信用快照缺少 {key}")
+
+        origin = customer.get("creditLimit")
+        customer["creditLimit"] = 1
+        ok("POST", "/api/md/customers", customer, token)
+        order_id = None
+        try:
+            order_id = ok("POST", "/api/sal/orders", {
+                "customerId": customer["id"], "warehouseId": state["wh1"], "orderDate": TODAY,
+                "items": [{"materialId": state["materialId"], "qty": 1, "price": 100}],
+            }, limited)
+            blocked = False
+            try:
+                res = call("POST", f"/api/sal/orders/{order_id}/confirm", None, limited)
+                blocked = res.get("code") != 0
+            except AssertionError:
+                blocked = True
+            expect(blocked, "超出信用额度的订单竟然确认成功了")
+        finally:
+            if order_id:
+                try:
+                    call("DELETE", f"/api/sal/orders/{order_id}", None, token)
+                except AssertionError:
+                    pass
+            customer["creditLimit"] = origin if origin is not None else 0
+            ok("POST", "/api/md/customers", customer, token)
+            if state.get("limitedUserId"):
+                try:
+                    call("DELETE", f"/api/system/users/{state['limitedUserId']}", None, token)
+                except AssertionError:
+                    pass
+
+    step("信用额度闸门（超额确认被拒）", credit_gate)
+
     return finish()
 
 

@@ -50,9 +50,15 @@
         <el-row :gutter="16">
           <el-col :span="8">
             <el-form-item label="客户" required>
-              <el-select v-model="form.customerId" filterable style="width: 100%">
+              <el-select v-model="form.customerId" filterable style="width: 100%" @change="loadCredit">
                 <el-option v-for="c in customers" :key="c.id" :label="c.name" :value="c.id" />
               </el-select>
+              <div v-if="credit && Number(credit.creditLimit) > 0" class="credit-line" :class="{ over: creditOver }">
+                授信 {{ money(credit.creditLimit) }} · 已占用 {{ money(credit.outstanding) }} · 本单
+                {{ money(formTotal) }}
+                <template v-if="creditOver">→ 超出 {{ money(creditExcess) }}，确认时需审批放行</template>
+                <template v-else>→ 确认后剩余 {{ money(creditRemain) }}</template>
+              </div>
             </el-form-item>
           </el-col>
           <el-col :span="8">
@@ -92,9 +98,12 @@
               <el-input-number v-model="row.qty" :min="0.0001" :precision="4" :controls="false" style="width: 100%" />
             </template>
           </el-table-column>
-          <el-table-column label="单价" width="130">
+          <el-table-column label="单价" width="160">
             <template #default="{ row }">
               <el-input-number v-model="row.price" :min="0" :precision="4" :controls="false" style="width: 100%" />
+              <div v-if="belowFloor(row)" class="floor-warn">
+                低于最低价 {{ floorInInputUnit(row) }}
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="折合" width="130" align="right">
@@ -211,6 +220,44 @@ const formTotal = computed(() =>
   form.items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.price || 0), 0)
 )
 
+// ---------- 信用额度与最低售价（v1.7）----------
+const credit = ref(null)
+const creditUsed = computed(() => Number(credit.value?.outstanding || 0) + Number(formTotal.value || 0))
+const creditLimit = computed(() => Number(credit.value?.creditLimit || 0))
+const creditOver = computed(() => creditLimit.value > 0 && creditUsed.value > creditLimit.value + 0.004)
+const creditExcess = computed(() => Math.max(0, creditUsed.value - creditLimit.value))
+const creditRemain = computed(() => Math.max(0, creditLimit.value - creditUsed.value))
+
+async function loadCredit() {
+  credit.value = null
+  if (!form.customerId) return
+  try {
+    credit.value = await salesApi.customerCredit(form.customerId)
+  } catch {
+    credit.value = null
+  }
+}
+
+function floorPrice(row) {
+  const m = materialOf(row)
+  return m && Number(m.minPrice) > 0 ? Number(m.minPrice) : 0
+}
+
+function belowFloor(row) {
+  const floor = floorPrice(row)
+  if (!floor) return false
+  const mainPrice = Number(row.price || 0) / Number(row._rate || 1)
+  return mainPrice < floor - 1e-9
+}
+
+/** 最低价是主单位口径，按副单位录入时要换算回来给人看 */
+function floorInInputUnit(row) {
+  const floor = floorPrice(row)
+  const rate = Number(row._rate || 1)
+  const m = materialOf(row)
+  return `${(floor * rate).toFixed(4)} / ${m?.unitName || ''}`.trim()
+}
+
 const shipVisible = ref(false)
 const shipping = ref(null)
 const shipForm = reactive({ warehouseId: null, items: [] })
@@ -292,6 +339,7 @@ function openCreate() {
     items: [{ materialId: null, qty: 1, price: 0 }]
   })
   editVisible.value = true
+  loadCredit()
 }
 
 async function openEdit(row) {
@@ -311,6 +359,7 @@ async function openEdit(row) {
     }))
   })
   editVisible.value = true
+  loadCredit()
 }
 
 async function save() {
@@ -421,5 +470,20 @@ onMounted(async () => {
 .total-line {
   margin-top: 12px;
   text-align: right;
+}
+.credit-line {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a919f;
+}
+.credit-line.over {
+  color: #f56c6c;
+}
+.floor-warn {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #f56c6c;
 }
 </style>

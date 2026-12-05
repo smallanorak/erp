@@ -70,6 +70,8 @@ export const salesApi = {
   closeOrder: (id) => request.post(`/sal/orders/${id}/close`),
   cancelOrder: (id) => request.post(`/sal/orders/${id}/cancel`),
   deleteOrder: (id) => request.delete(`/sal/orders/${id}`),
+  customerCredit: (customerId, orderId) =>
+    request.get(`/sal/customers/${customerId}/credit`, { params: { orderId } }),
 
   shipments: (params) => request.get('/sal/shipments', { params }),
   shipmentDetail: (id) => request.get(`/sal/shipments/${id}`),

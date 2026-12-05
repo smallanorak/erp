@@ -54,6 +54,9 @@ public class MdMaterial extends BaseEntity implements CodedEntity {
     @Schema(description = "参考销售价")
     private BigDecimal salePrice;
 
+    @Schema(description = "最低售价（主单位口径），低于此价下单需要放行权限；0 表示不限价")
+    private BigDecimal minPrice;
+
     @Schema(description = "安全库存")
     private BigDecimal safetyStock;
 

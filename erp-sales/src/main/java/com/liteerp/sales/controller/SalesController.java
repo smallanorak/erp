@@ -56,6 +56,13 @@ public class SalesController {
         return Result.ok(orderService.detail(id));
     }
 
+    @Operation(summary = "客户信用额度使用情况")
+    @GetMapping("/customers/{customerId}/credit")
+    public Result<SalesOrderService.CreditSnapshot> credit(@PathVariable Long customerId,
+                                                           @RequestParam(required = false) Long orderId) {
+        return Result.ok(orderService.creditSnapshot(customerId, orderId));
+    }
+
     @Operation(summary = "保存销售订单（草稿）")
     @PostMapping("/orders")
     @PreAuthorize("hasAuthority('sal:order')")
