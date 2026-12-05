@@ -36,7 +36,7 @@
 │  ├ JwtAuthFilter      解析 token → SecurityContext + TenantContext │
 │  ├ SecurityConfig     路径白名单 + 无状态 + CORS                │
 │  ├ GlobalExceptionHandler  业务异常透出 / 系统异常收敛            │
-│  └ AuditLogAspect     @AuditLog 切面 → sys_audit_log            │
+│  └ AuditLogInterceptor  @AuditLog 拦截器 → sys_audit_log        │
 ├──────────────────────────────────────────────────────────────┤
 │  业务域层（模块间单向依赖）                                       │
 │  erp-system  →  erp-masterdata  →  erp-inventory                │
@@ -55,7 +55,7 @@
 | 模块 | 职责 | 对外暴露 |
 | --- | --- | --- |
 | `erp-common` | 统一响应 `Result`、分页 `PageResult`、`BizException`、`ErrorCode`、`BaseEntity`、`DocStatus`、`BizType`、`DocNoGenerator` | 纯契约，无业务 |
-| `erp-framework` | JWT、安全配置、多租户插件、审计切面、全局异常、OpenAPI | 技术能力 |
+| `erp-framework` | JWT、安全配置、多租户插件、审计拦截器、全局异常、OpenAPI | 技术能力 |
 | `erp-system` | 租户、用户、角色、登录 | `AuthService` |
 | `erp-masterdata` | 物料/客户/供应商/仓库/单位 | 各 `MdXxxService` |
 | `erp-inventory` | 库存余额、流水、**库存变动唯一入口** | `InventoryService` |
@@ -196,7 +196,7 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 ### ADR-008：审计同步写入，不做异步
 
-**决策**：`@AuditLog` 切面在方法返回后同步 `INSERT sys_audit_log`，失败只打日志不阻断业务。
+**决策**：`@AuditLog` 由 Spring MVC `HandlerInterceptor` 在请求完成后同步 `INSERT sys_audit_log`，失败只打日志不阻断业务。不采用方法级 `@Aspect` 切面：切面会包裹 Controller Bean，与 Spring Security 方法安全 advisor 竞争同一代理；拦截器只在请求链读写上下文、不包裹 Bean，两类横切解耦。
 
 **理由**：审计的价值在于"出事时能查到"。异步队列在进程崩溃时会丢审计，恰恰是最需要它的时候没有。
 

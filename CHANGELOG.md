@@ -15,6 +15,26 @@
 
 ---
 
+## [v1.3.1] - 2026-12-05
+
+v1.3.0 自测收尾的向下兼容补丁：修一个期初导入的表头口径问题，并把审计记录从方法切面迁到 MVC 拦截器，与方法安全代理解耦。无新增业务功能，无数据迁移。
+
+### 修复
+
+- 期初往来导入模板首列表头与解析取值列名不一致：模板写「客户编码 / 供应商编码」，解析却按固定表头「往来单位编码」取值，照模板填写也会报「往来单位编码不能为空」。统一为「往来单位编码」，模板示例编码与解析口径一致
+- 审计记录从 `@Aspect` 方法切面改为 Spring MVC `HandlerInterceptor`。方法切面会包裹 Controller Bean，与 Spring Security 方法安全 advisor 竞争同一代理；拦截器只在请求链上读写上下文、不包裹 Bean，两类横切互不干扰。审计字段（操作人 / 模块 / 动作 / URI / IP / 结果 / 耗时）保持不变
+
+### 验证
+
+- 冒烟脚本 72 项断言全绿（全新空库首跑 72/72 PASS）；缺权限账号对写接口返回 403，合法请求不再被参数校验抢先掩盖
+- 前端 `npm run build` 通过
+
+### 升级说明
+
+仅代码与文档调整，无 Flyway 迁移、无表结构变更，替换 jar 重启即可；旧 JWT 仍有效。
+
+---
+
 ## [v1.3.0] - 2026-12-05
 
 这一版补的是**日常使用**里最缺的三块，而不是账务严格性：谁能做什么（权限码）、单子怎么给外部看（打印）、这批货从哪来（批次追溯）。前三个版本都在"纠错链路"上加固，用户真正的日活却是"录单—打印—发货—对账"，这次把这三件事拉齐。
@@ -303,8 +323,9 @@
 
 ---
 
+[v1.3.1]: https://github.com/smallanorak/erp/releases/tag/v1.3.1
 [v1.3.0]: https://github.com/smallanorak/erp/releases/tag/v1.3.0
 [v1.2.0]: https://github.com/smallanorak/erp/releases/tag/v1.2.0
 [v1.1.0]: https://github.com/smallanorak/erp/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/smallanorak/erp/releases/tag/v1.0.0
-[Unreleased]: https://github.com/smallanorak/erp/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/smallanorak/erp/compare/v1.3.1...HEAD
