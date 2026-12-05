@@ -13,6 +13,22 @@
 
 ---
 
+## Online demo
+
+Demo site: **<http://www.nohub.site/erp/>**
+
+| Username | Password | Role |
+| --- | --- | --- |
+| `admin` | `Erp@2026` | Administrator |
+| `sales01` | `Demo@2026` | Sales |
+| `purchase01` | `Demo@2026` | Purchasing |
+| `warehouse01` | `Demo@2026` | Warehouse |
+| `finance01` | `Demo@2026` | Finance |
+
+See [demo accounts](docs/DEMO-ACCOUNTS.md) for the full list and role differences. Data on the demo site may be modified by visitors; if a password no longer works, follow the recovery steps there.
+
+---
+
 ## Positioning and scope
 
 Odoo requires a Python stack and PostgreSQL; ERPNext recommends 8 GB of RAM and needs substantial customization work; SaaS ERPs charge per seat and keep cost prices on vendor infrastructure.
