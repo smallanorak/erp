@@ -24,79 +24,11 @@
     <div class="card" style="margin-top: 16px">
       <el-tabs v-model="tab">
         <el-tab-pane label="今日" name="today">
-          <div class="today-grid">
-            <div class="today-item">
-              <div class="today-label">今日销售额</div>
-              <div class="today-value">¥ {{ money(today.salesAmount) }}</div>
-              <div class="today-sub">{{ today.salesDocCount || 0 }} 张出库单</div>
-            </div>
-            <div class="today-item">
-              <div class="today-label">今日毛利</div>
-              <div class="today-value" :class="Number(today.grossProfit) < 0 ? 'warn-text' : ''">
-                ¥ {{ money(today.grossProfit) }}
-              </div>
-              <div class="today-sub">毛利率 {{ today.grossRate ?? 0 }}%</div>
-            </div>
-            <div class="today-item">
-              <div class="today-label">今日入库</div>
-              <div class="today-value">¥ {{ money(today.purchaseAmount) }}</div>
-              <div class="today-sub">{{ today.purchaseDocCount || 0 }} 张入库单</div>
-            </div>
-          </div>
-
-          <h4 class="today-h">逾期应收金额最大的三笔</h4>
-          <el-table :data="overdueTop" border size="small" empty-text="没有逾期应收，账期都还在">
-            <el-table-column prop="partnerName" label="往来单位" min-width="180" show-overflow-tooltip />
-            <el-table-column prop="docNo" label="单号" width="170" show-overflow-tooltip />
-            <el-table-column prop="dueDate" label="到期日" width="120" />
-            <el-table-column label="逾期天数" width="110" align="right">
-              <template #default="{ row }">
-                <span class="warn-text">{{ row.overdueDays }} 天</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="未结余额" width="150" align="right">
-              <template #default="{ row }">{{ money(row.balance) }}</template>
-            </el-table-column>
-          </el-table>
-
-          <h4 class="today-h">30 天内到期批次</h4>
-          <el-table :data="expiringTop" border size="small" empty-text="没有临期批次">
-            <el-table-column prop="materialName" label="物料" min-width="180" show-overflow-tooltip />
-            <el-table-column prop="batchNo" label="批次" width="160" show-overflow-tooltip />
-            <el-table-column prop="expiryDate" label="到期日" width="120" />
-            <el-table-column label="剩余天数" width="110" align="right">
-              <template #default="{ row }">
-                <span :class="Number(row.shelfDays) <= 7 ? 'warn-text' : ''">{{ row.shelfDays }} 天</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="qty" label="数量" width="110" align="right" />
-          </el-table>
+          <TodayTab :today="today" :overdue-top="overdueTop" :expiring-top="expiringTop" />
         </el-tab-pane>
 
         <el-tab-pane label="毛利排行" name="gross">
-          <el-radio-group v-model="groupBy" size="small" @change="loadGross" style="margin-bottom: 10px">
-            <el-radio-button label="customer">按客户</el-radio-button>
-            <el-radio-button label="material">按物料</el-radio-button>
-          </el-radio-group>
-          <el-table :data="grossRows" border size="small" max-height="380">
-            <el-table-column v-if="groupBy === 'material'" prop="code" label="编码" width="120" />
-            <el-table-column prop="name" label="对象" min-width="180" show-overflow-tooltip />
-            <el-table-column v-if="groupBy === 'material'" prop="qty" label="数量" width="100" align="right" />
-            <el-table-column prop="salesAmount" label="销售额" width="140" align="right">
-              <template #default="{ row }">{{ money(row.salesAmount) }}</template>
-            </el-table-column>
-            <el-table-column prop="costAmount" label="成本" width="140" align="right">
-              <template #default="{ row }">{{ money(row.costAmount) }}</template>
-            </el-table-column>
-            <el-table-column prop="grossProfit" label="毛利" width="140" align="right">
-              <template #default="{ row }">{{ money(row.grossProfit) }}</template>
-            </el-table-column>
-            <el-table-column label="毛利率" width="110" align="right">
-              <template #default="{ row }">
-                <span :class="Number(row.grossRate) < 10 ? 'warn-text' : ''">{{ row.grossRate }}%</span>
-              </template>
-            </el-table-column>
-          </el-table>
+          <GrossTab v-model:group-by="groupBy" :rows="grossRows" @change="loadGross" />
         </el-tab-pane>
 
         <el-tab-pane label="库存周转" name="turnover">
@@ -139,77 +71,11 @@
         </el-tab-pane>
 
         <el-tab-pane label="月度趋势" name="month">
-          <div class="chart-head">
-            <span class="legend"><i class="dot sales"></i>销售额</span>
-            <span class="legend"><i class="dot gross"></i>毛利</span>
-            <span class="muted">近 6 个月，退货按退货日期扣回当月</span>
-          </div>
-          <svg class="trend-chart" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" role="img"
-            aria-label="近 6 个月销售额与毛利柱状图">
-            <line :x1="PAD_L" :y1="CHART_H - PAD_B" :x2="CHART_W - PAD_L" :y2="CHART_H - PAD_B" class="axis" />
-            <g v-for="bar in trendBars" :key="bar.month">
-              <rect :x="bar.x - bar.barW - 2" :y="bar.y1" :width="bar.barW" :height="bar.h1" class="bar-sales"
-                rx="2">
-                <title>{{ bar.month }} 销售额 {{ money(bar.salesAmount) }}</title>
-              </rect>
-              <rect :x="bar.x + 2" :y="bar.y2" :width="bar.barW" :height="bar.h2" class="bar-gross" rx="2">
-                <title>{{ bar.month }} 毛利 {{ money(bar.grossProfit) }}（{{ bar.grossRate }}%）</title>
-              </rect>
-              <text :x="bar.x" :y="CHART_H - 8" class="axis-label" text-anchor="middle">{{ bar.label }}</text>
-            </g>
-          </svg>
-          <el-table :data="trendRows" border size="small" style="margin-top: 12px">
-            <el-table-column prop="month" label="月份" width="120" />
-            <el-table-column label="销售额" width="150" align="right">
-              <template #default="{ row }">{{ money(row.salesAmount) }}</template>
-            </el-table-column>
-            <el-table-column label="成本" width="150" align="right">
-              <template #default="{ row }">{{ money(row.salesCost) }}</template>
-            </el-table-column>
-            <el-table-column label="毛利" width="150" align="right">
-              <template #default="{ row }">{{ money(row.grossProfit) }}</template>
-            </el-table-column>
-            <el-table-column label="毛利率" width="110" align="right">
-              <template #default="{ row }">
-                <span :class="Number(row.grossRate) < 10 ? 'warn-text' : ''">{{ row.grossRate }}%</span>
-              </template>
-            </el-table-column>
-          </el-table>
+          <MonthTrendTab :rows="trendRows" />
         </el-tab-pane>
 
         <el-tab-pane label="库龄分析" name="aging">
-          <el-alert type="info" :closable="false" show-icon
-            title="按入库流水先进先出摊销：出库先吃最早的批次，剩下的按入库日分档；金额按当前平均成本计价，四档合计 = 库存金额" />
-          <el-row :gutter="12" style="margin-top: 12px">
-            <el-col :span="6" v-for="b in agingBuckets" :key="b.label">
-              <div class="kpi" :class="agingTone(b.label)">
-                <div class="kpi-label">{{ b.label }}</div>
-                <div class="kpi-value">¥ {{ money(b.amount) }}</div>
-                <div class="kpi-sub">占比 {{ b.ratio }}% · 数量 {{ b.qty }}</div>
-              </div>
-            </el-col>
-          </el-row>
-          <div v-if="Number(aging.unmatchedQty) > 0" class="aging-note">
-            另有 {{ aging.unmatchedQty }} 件库存没有入库流水（历史期初直接建账），已按最老一档计入「90天以上」，请核对期初。
-          </div>
-          <el-table :data="agingRows" border size="small" max-height="360" style="margin-top: 12px">
-            <el-table-column prop="warehouseName" label="仓库" width="130" show-overflow-tooltip />
-            <el-table-column prop="materialCode" label="编码" width="120" />
-            <el-table-column prop="materialName" label="物料" min-width="170" show-overflow-tooltip />
-            <el-table-column label="库龄档" width="110">
-              <template #default="{ row }">
-                <el-tag :type="row.bucket === '90天以上' ? 'danger' : row.bucket === '61-90天' ? 'warning' : 'info'"
-                  size="small">{{ row.bucket }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="qty" label="数量" width="110" align="right" />
-            <el-table-column label="金额" width="140" align="right">
-              <template #default="{ row }">{{ money(row.amount) }}</template>
-            </el-table-column>
-            <el-table-column label="账龄" width="100" align="right">
-              <template #default="{ row }">{{ row.ageDays == null ? '无流水' : row.ageDays + ' 天' }}</template>
-            </el-table-column>
-          </el-table>
+          <AgingTab :aging="aging" />
         </el-tab-pane>
 
         <el-tab-pane label="按日毛利" name="trend">
@@ -233,6 +99,10 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { reportApi, exportApi, financeApi, inventoryApi } from '../../api'
 import { useUserStore } from '../../stores/user'
+import TodayTab from './components/TodayTab.vue'
+import GrossTab from './components/GrossTab.vue'
+import MonthTrendTab from './components/MonthTrendTab.vue'
+import AgingTab from './components/AgingTab.vue'
 
 const userStore = useUserStore()
 const can = (code) => userStore.can(code)
@@ -250,45 +120,6 @@ const turnoverRows = ref([])
 const priceRows = ref([])
 const trendRows = ref([])
 const aging = ref({ buckets: [], rows: [], unmatchedQty: 0 })
-const agingRows = computed(() => aging.value.rows || [])
-const agingBuckets = computed(() => aging.value.buckets || [])
-
-const CHART_W = 720
-const CHART_H = 200
-const PAD_L = 12
-const PAD_B = 28
-
-/** 柱状图不引图表库：两个系列、六个月，SVG 手画比多 80KB 依赖划算 */
-const trendBars = computed(() => {
-  const rows = trendRows.value || []
-  if (!rows.length) return []
-  const max = Math.max(1, ...rows.map((r) => Math.max(0, Number(r.salesAmount) || 0)))
-  const innerW = CHART_W - PAD_L * 2
-  const slot = innerW / rows.length
-  const barW = Math.min(24, slot / 3)
-  const usableH = CHART_H - PAD_B - 10
-  return rows.map((r, i) => {
-    const x = PAD_L + slot * i + slot / 2
-    const h1 = Math.max(0, (Number(r.salesAmount) || 0) / max) * usableH
-    const h2 = Math.max(0, (Number(r.grossProfit) || 0) / max) * usableH
-    return {
-      ...r,
-      x,
-      barW,
-      h1,
-      h2,
-      y1: CHART_H - PAD_B - h1,
-      y2: CHART_H - PAD_B - h2,
-      label: String(r.month || '').slice(5)
-    }
-  })
-})
-
-function agingTone(label) {
-  if (label === '90天以上') return 'red'
-  if (label === '61-90天') return 'orange'
-  return 'blue'
-}
 
 function defaultRange() {
   const end = new Date()
@@ -411,43 +242,4 @@ onMounted(loadAll)
 .kpi-label { color: #6b7280; font-size: 13px; }
 .kpi-value { font-size: 24px; font-weight: 600; margin: 6px 0 4px; }
 .kpi-sub { color: #9ca3af; font-size: 12px; }
-.warn-text { color: #e6a23c; font-weight: 600; }
-.today-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.today-item {
-  padding: 14px 16px;
-  background: #f8fafc;
-  border-radius: 8px;
-}
-.today-label { color: #6b7280; font-size: 13px; }
-.today-value { font-size: 22px; font-weight: 600; margin: 6px 0 2px; }
-.today-sub { color: #9ca3af; font-size: 12px; }
-.today-h { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
-.aging-note {
-  margin-top: 10px;
-  padding: 8px 12px;
-  background: #fef0f0;
-  border-left: 3px solid #f56c6c;
-  color: #b45309;
-  font-size: 13px;
-}
-.chart-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 6px;
-  font-size: 13px;
-}
-.legend { display: inline-flex; align-items: center; gap: 6px; color: #4b5563; }
-.legend .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.dot.sales { background: #409eff; }
-.dot.gross { background: #67c23a; }
-.trend-chart { width: 100%; height: 210px; }
-.trend-chart .axis { stroke: #e5e7eb; stroke-width: 1; }
-.trend-chart .bar-sales { fill: #409eff; }
-.trend-chart .bar-gross { fill: #67c23a; }
-.trend-chart .axis-label { font-size: 11px; fill: #9ca3af; }
 </style>

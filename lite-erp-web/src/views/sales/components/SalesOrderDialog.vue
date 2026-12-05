@@ -1,0 +1,332 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    :title="form.id ? '编辑销售订单' : '新建销售订单'"
+    width="880px"
+    top="6vh"
+    @update:model-value="(v) => emit('update:modelValue', v)"
+  >
+    <el-form :model="form" label-width="90px">
+      <el-row :gutter="16">
+        <el-col :span="8">
+          <el-form-item label="客户" required>
+            <el-select v-model="form.customerId" filterable style="width: 100%" @change="loadCredit">
+              <el-option v-for="c in customers" :key="c.id" :label="c.name" :value="c.id" />
+            </el-select>
+            <div v-if="credit && Number(credit.creditLimit) > 0" class="credit-line" :class="{ over: creditOver }">
+              授信 {{ money(credit.creditLimit) }} · 已占用 {{ money(credit.outstanding) }} · 本单
+              {{ money(formTotal) }}
+              <template v-if="creditOver">→ 超出 {{ money(creditExcess) }}，确认时需审批放行</template>
+              <template v-else>→ 确认后剩余 {{ money(creditRemain) }}</template>
+            </div>
+          </el-form-item>
+        </el-col>
+        <el-col :span="8">
+          <el-form-item label="发货仓库">
+            <el-select v-model="form.warehouseId" style="width: 100%">
+              <el-option v-for="w in warehouses" :key="w.id" :label="w.name" :value="w.id" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="8">
+          <el-form-item label="下单日期">
+            <el-date-picker v-model="form.orderDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          </el-form-item>
+        </el-col>
+      </el-row>
+      <el-form-item label="备注">
+        <el-input v-model="form.remark" />
+      </el-form-item>
+
+      <el-table :data="form.items" border size="small">
+        <el-table-column label="物料" min-width="220">
+          <template #default="{ row }">
+            <el-select v-model="row.materialId" filterable style="width: 100%" @change="(v) => onMaterialChange(row, v)">
+              <el-option v-for="m in materials" :key="m.id" :label="`${m.code} ${m.name}`" :value="m.id" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="单位" width="110">
+          <template #default="{ row }">
+            <el-select v-model="row.unit" size="small" style="width: 100%" @change="(v) => onUnitChange(row, v)">
+              <el-option v-for="u in unitOptions(row)" :key="u" :label="u" :value="u" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="数量" width="130">
+          <template #default="{ row }">
+            <el-input-number v-model="row.qty" :min="0.0001" :precision="4" :controls="false" style="width: 100%" />
+          </template>
+        </el-table-column>
+        <el-table-column label="单价" width="160">
+          <template #default="{ row }">
+            <el-input-number v-model="row.price" :min="0" :precision="4" :controls="false" style="width: 100%" />
+            <div v-if="lastDealText(row)" class="last-deal">
+              上次 {{ lastDealText(row) }}
+              <el-button link type="primary" size="small" @click="applyLastDeal(row)">套用</el-button>
+            </div>
+            <div v-if="floorPrice(row)" class="muted floor-hint">
+              限价 {{ floorInInputUnit(row) }}
+            </div>
+            <div v-if="belowFloor(row)" class="floor-warn">
+              低于最低价 {{ floorInInputUnit(row) }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="折合" width="130" align="right">
+          <template #default="{ row }">
+            <span class="muted">{{ mainQtyText(row) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="金额" width="120" align="right">
+          <template #default="{ row }">{{ money((row.qty || 0) * (row.price || 0)) }}</template>
+        </el-table-column>
+        <el-table-column width="60" align="center">
+          <template #default="{ $index }">
+            <el-button link type="danger" @click="form.items.splice($index, 1)">删</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-button class="add-row" @click="form.items.push({ materialId: null, qty: 1, price: 0, unit: '', _rate: 1 })">
+        + 添加明细行
+      </el-button>
+      <div class="total-line">合计：<strong>{{ money(formTotal) }}</strong></div>
+    </el-form>
+    <template #footer>
+      <el-button @click="emit('update:modelValue', false)">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="save">保存草稿</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { salesApi } from '../../../api'
+
+const props = defineProps({
+  modelValue: { type: Boolean, default: false },
+  /** 传 id 为编辑，不传为新建 */
+  orderId: { type: [String, Number], default: null },
+  customers: { type: Array, default: () => [] },
+  warehouses: { type: Array, default: () => [] },
+  materials: { type: Array, default: () => [] }
+})
+const emit = defineEmits(['update:modelValue', 'saved'])
+
+const emptyForm = () => ({
+  id: null,
+  customerId: null,
+  warehouseId: null,
+  orderDate: new Date().toISOString().slice(0, 10),
+  remark: '',
+  items: []
+})
+
+const form = reactive(emptyForm())
+const saving = ref(false)
+
+const formTotal = computed(() =>
+  form.items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.price || 0), 0)
+)
+
+// ---------- 信用额度与最低售价 ----------
+const credit = ref(null)
+const creditUsed = computed(() => Number(credit.value?.outstanding || 0) + Number(formTotal.value || 0))
+const creditLimit = computed(() => Number(credit.value?.creditLimit || 0))
+const creditOver = computed(() => creditLimit.value > 0 && creditUsed.value > creditLimit.value + 0.004)
+const creditExcess = computed(() => Math.max(0, creditUsed.value - creditLimit.value))
+const creditRemain = computed(() => Math.max(0, creditLimit.value - creditUsed.value))
+
+async function loadCredit() {
+  credit.value = null
+  if (!form.customerId) return
+  try {
+    credit.value = await salesApi.customerCredit(form.customerId)
+  } catch {
+    credit.value = null
+  }
+  // 换客户等于换了报价基准，明细行上的"上次成交"要跟着刷新
+  form.items?.forEach((row) => loadLastDeal(row))
+}
+
+/** 最近成交价：优先这个客户，没有历史才退回全局最近一次（接口已兜底并回带客户名） */
+async function loadLastDeal(row) {
+  row._lastDeal = null
+  if (!row.materialId) return
+  try {
+    row._lastDeal = await salesApi.lastDeal(row.materialId, form.customerId || undefined)
+  } catch {
+    row._lastDeal = null
+  }
+}
+
+function lastDealText(row) {
+  const deal = row._lastDeal
+  if (!deal || deal.price == null) return ''
+  const rate = Number(row._rate || 1)
+  const price = (Number(deal.price) * rate).toFixed(2)
+  const unit = deal.unitName ? `/${deal.unitName}` : ''
+  return `${price} 元${unit} · ${deal.customerName || '-'} · ${deal.dealDate || ''}`
+}
+
+function applyLastDeal(row) {
+  const deal = row._lastDeal
+  if (!deal || deal.price == null) return
+  row.price = Number((Number(deal.price) * Number(row._rate || 1)).toFixed(4))
+}
+
+function floorPrice(row) {
+  const m = materialOf(row)
+  return m && Number(m.minPrice) > 0 ? Number(m.minPrice) : 0
+}
+
+function belowFloor(row) {
+  const floor = floorPrice(row)
+  if (!floor) return false
+  const mainPrice = Number(row.price || 0) / Number(row._rate || 1)
+  return mainPrice < floor - 1e-9
+}
+
+/** 最低价是主单位口径，按副单位录入时要换算回来给人看 */
+function floorInInputUnit(row) {
+  const floor = floorPrice(row)
+  const rate = Number(row._rate || 1)
+  const m = materialOf(row)
+  return `${(floor * rate).toFixed(4)} / ${m?.unitName || ''}`.trim()
+}
+
+// ---------- 多单位 ----------
+function materialOf(row) {
+  return props.materials.find((m) => m.id === row.materialId)
+}
+
+function unitOptions(row) {
+  const m = materialOf(row)
+  if (!m) return []
+  return m.auxUnitName ? [m.unitName, m.auxUnitName] : [m.unitName]
+}
+
+function onUnitChange(row, unit) {
+  const oldRate = Number(row._rate || 1)
+  const m = materialOf(row)
+  const newRate = unit && m?.auxUnitName === unit ? Number(m.auxRate || 1) : 1
+  if (oldRate > 0 && newRate > 0 && oldRate !== newRate) {
+    row.price = Number(((Number(row.price || 0) * newRate) / oldRate).toFixed(4))
+  }
+  row._rate = newRate
+}
+
+function mainQtyText(row) {
+  const m = materialOf(row)
+  if (!m || !m.auxUnitName || row.unit !== m.auxUnitName) return ''
+  return `= ${(Number(row.qty || 0) * Number(m.auxRate || 1)).toFixed(4)} ${m.unitName}`
+}
+
+function onMaterialChange(row, materialId) {
+  const material = props.materials.find((m) => m.id === materialId)
+  if (!material) return
+  row.unit = material.unitName
+  row._rate = 1
+  if (!row.price) {
+    row.price = Number(material.salePrice || 0)
+  }
+  loadLastDeal(row)
+}
+
+function money(v) {
+  return Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+async function init() {
+  Object.assign(form, emptyForm())
+  credit.value = null
+  if (props.orderId) {
+    const data = await salesApi.orderDetail(props.orderId)
+    Object.assign(form, {
+      id: data.order.id,
+      customerId: data.order.customerId,
+      warehouseId: data.order.warehouseId,
+      orderDate: data.order.orderDate,
+      remark: data.order.remark,
+      items: data.items.map((i) => ({
+        materialId: i.materialId,
+        qty: Number(i.inputQty ?? i.qty),
+        unit: i.inputUnit || i.unitName,
+        price: Number((Number(i.price) * Number(i.inputRate ?? 1)).toFixed(4)),
+        _rate: Number(i.inputRate ?? 1)
+      }))
+    })
+  } else {
+    form.customerId = props.customers[0]?.id || null
+    form.warehouseId = props.warehouses[0]?.id || null
+    form.items = [{ materialId: null, qty: 1, price: 0 }]
+  }
+  loadCredit()
+  form.items.forEach((row) => loadLastDeal(row))
+}
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) init()
+  }
+)
+
+async function save() {
+  if (!form.customerId) return ElMessage.warning('请选择客户')
+  if (!form.items.length || form.items.some((i) => !i.materialId)) {
+    return ElMessage.warning('请补全明细行')
+  }
+  saving.value = true
+  try {
+    await salesApi.saveOrder({
+      ...form,
+      items: form.items.map(({ _rate, ...item }) => item)
+    })
+    ElMessage.success('已保存草稿')
+    emit('update:modelValue', false)
+    emit('saved')
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<style scoped>
+.add-row {
+  margin-top: 10px;
+  width: 100%;
+  border-style: dashed;
+}
+.total-line {
+  margin-top: 12px;
+  text-align: right;
+}
+.credit-line {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a919f;
+}
+.credit-line.over {
+  color: #f56c6c;
+}
+.floor-warn {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #f56c6c;
+}
+.last-deal {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #9ca3af;
+}
+.floor-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+</style>

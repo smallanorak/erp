@@ -1,0 +1,222 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    :title="form.id ? '编辑采购订单' : '新建采购订单'"
+    width="880px"
+    top="6vh"
+    @update:model-value="(v) => emit('update:modelValue', v)"
+  >
+    <el-form :model="form" label-width="90px">
+      <el-row :gutter="16">
+        <el-col :span="8">
+          <el-form-item label="供应商" required>
+            <el-select v-model="form.supplierId" filterable style="width: 100%">
+              <el-option v-for="s in suppliers" :key="s.id" :label="s.name" :value="s.id" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="8">
+          <el-form-item label="收货仓库">
+            <el-select v-model="form.warehouseId" style="width: 100%">
+              <el-option v-for="w in warehouses" :key="w.id" :label="w.name" :value="w.id" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="8">
+          <el-form-item label="下单日期">
+            <el-date-picker v-model="form.orderDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          </el-form-item>
+        </el-col>
+      </el-row>
+      <el-form-item label="备注">
+        <el-input v-model="form.remark" />
+      </el-form-item>
+
+      <el-table :data="form.items" border size="small">
+        <el-table-column label="物料" min-width="220">
+          <template #default="{ row }">
+            <el-select v-model="row.materialId" filterable style="width: 100%" @change="(v) => onMaterialChange(row, v)">
+              <el-option v-for="m in materials" :key="m.id" :label="`${m.code} ${m.name}`" :value="m.id" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="单位" width="110">
+          <template #default="{ row }">
+            <el-select v-model="row.unit" size="small" style="width: 100%" @change="(v) => onUnitChange(row, v)">
+              <el-option v-for="u in unitOptions(row)" :key="u" :label="u" :value="u" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="数量" width="130">
+          <template #default="{ row }">
+            <el-input-number v-model="row.qty" :min="0.0001" :precision="4" :controls="false" style="width: 100%" />
+          </template>
+        </el-table-column>
+        <el-table-column label="单价" width="130">
+          <template #default="{ row }">
+            <el-input-number v-model="row.price" :min="0" :precision="4" :controls="false" style="width: 100%" />
+          </template>
+        </el-table-column>
+        <el-table-column label="折合" width="130" align="right">
+          <template #default="{ row }">
+            <span class="muted">{{ mainQtyText(row) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="金额" width="120" align="right">
+          <template #default="{ row }">{{ money((row.qty || 0) * (row.price || 0)) }}</template>
+        </el-table-column>
+        <el-table-column width="60" align="center">
+          <template #default="{ $index }">
+            <el-button link type="danger" @click="form.items.splice($index, 1)">删</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-button class="add-row" @click="addItem">+ 添加明细行</el-button>
+
+      <div class="total-line">
+        合计：<strong>{{ money(formTotal) }}</strong>
+      </div>
+    </el-form>
+    <template #footer>
+      <el-button @click="emit('update:modelValue', false)">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="save">保存草稿</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { purchaseApi } from '../../../api'
+
+const props = defineProps({
+  modelValue: { type: Boolean, default: false },
+  /** 传 id 为编辑，不传为新建 */
+  orderId: { type: [String, Number], default: null },
+  suppliers: { type: Array, default: () => [] },
+  warehouses: { type: Array, default: () => [] },
+  materials: { type: Array, default: () => [] }
+})
+const emit = defineEmits(['update:modelValue', 'saved'])
+
+const saving = ref(false)
+const form = reactive({ id: null, supplierId: null, warehouseId: null, orderDate: '', remark: '', items: [] })
+
+const formTotal = computed(() =>
+  form.items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.price || 0), 0)
+)
+
+function money(value) {
+  return Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+// ---------- 多单位 ----------
+function materialOf(row) {
+  return props.materials.find((m) => m.id === row.materialId)
+}
+
+/** 该行可选的录入单位：物料配了副单位才出现第二项 */
+function unitOptions(row) {
+  const m = materialOf(row)
+  if (!m) return []
+  return m.auxUnitName ? [m.unitName, m.auxUnitName] : [m.unitName]
+}
+
+/** 切单位时把单价按比例换过去，避免"2 吨 × 3000 元/公斤"这种手滑 */
+function onUnitChange(row, unit) {
+  const oldRate = Number(row._rate || 1)
+  const m = materialOf(row)
+  const newRate = unit && m?.auxUnitName === unit ? Number(m.auxRate || 1) : 1
+  if (oldRate > 0 && newRate > 0 && oldRate !== newRate) {
+    row.price = Number(((Number(row.price || 0) * newRate) / oldRate).toFixed(4))
+  }
+  row._rate = newRate
+}
+
+/** 副单位录入时提示折合主单位数量，落库口径是主单位 */
+function mainQtyText(row) {
+  const m = materialOf(row)
+  if (!m || !m.auxUnitName || row.unit !== m.auxUnitName) return ''
+  return `= ${(Number(row.qty || 0) * Number(m.auxRate || 1)).toFixed(4)} ${m.unitName}`
+}
+
+function addItem() {
+  form.items.push({ materialId: null, qty: 1, price: 0, unit: '', _rate: 1 })
+}
+
+function onMaterialChange(row, materialId) {
+  const material = props.materials.find((m) => m.id === materialId)
+  if (!material) return
+  row.unit = material.unitName
+  row._rate = 1
+  if (!row.price) {
+    row.price = Number(material.purchasePrice || 0)
+  }
+}
+
+async function init() {
+  Object.assign(form, { id: null, supplierId: null, warehouseId: null, orderDate: '', remark: '', items: [] })
+  if (props.orderId) {
+    const data = await purchaseApi.orderDetail(props.orderId)
+    Object.assign(form, {
+      id: data.order.id,
+      supplierId: data.order.supplierId,
+      warehouseId: data.order.warehouseId,
+      orderDate: data.order.orderDate,
+      remark: data.order.remark,
+      items: data.items.map((i) => ({
+        materialId: i.materialId,
+        qty: Number(i.inputQty ?? i.qty),
+        unit: i.inputUnit || i.unitName,
+        // 主单位单价 × 换算率 = 用户当初填的副单位单价
+        price: Number((Number(i.price) * Number(i.inputRate ?? 1)).toFixed(4)),
+        _rate: Number(i.inputRate ?? 1)
+      }))
+    })
+  } else {
+    form.supplierId = props.suppliers[0]?.id || null
+    form.warehouseId = props.warehouses[0]?.id || null
+    form.orderDate = new Date().toISOString().slice(0, 10)
+    form.items = [{ materialId: null, qty: 1, price: 0 }]
+  }
+}
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) init()
+  }
+)
+
+async function save() {
+  if (!form.supplierId) return ElMessage.warning('请选择供应商')
+  if (!form.items.length || form.items.some((i) => !i.materialId)) {
+    return ElMessage.warning('请补全明细行')
+  }
+  saving.value = true
+  try {
+    await purchaseApi.saveOrder({
+      ...form,
+      items: form.items.map(({ _rate, ...item }) => item)
+    })
+    ElMessage.success('已保存草稿')
+    emit('update:modelValue', false)
+    emit('saved')
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<style scoped>
+.add-row {
+  margin-top: 10px;
+  width: 100%;
+  border-style: dashed;
+}
+.total-line {
+  margin-top: 12px;
+  text-align: right;
+  font-size: 14px;
+}
+</style>
