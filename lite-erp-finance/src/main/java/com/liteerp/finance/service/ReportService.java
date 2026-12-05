@@ -239,8 +239,10 @@ public class ReportService {
             args.add(materialId);
         }
         sql.append("""
-                 group by i.material_code, i.material_name, year(r.receipt_date), month(r.receipt_date)
-                 order by i.material_code, year(r.receipt_date), month(r.receipt_date)
+                 group by i.material_code, i.material_name,
+                          concat(year(r.receipt_date), '-', lpad(month(r.receipt_date), 2, '0'))
+                 order by i.material_code,
+                          concat(year(r.receipt_date), '-', lpad(month(r.receipt_date), 2, '0'))
                 """);
         return normalizeRows(jdbcTemplate.queryForList(sql.toString(), args.toArray()));
     }
@@ -441,14 +443,14 @@ public class ReportService {
                        sum(total_amount) as amount, sum(cost_amount) as cost
                 from sal_shipment
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0 and shipment_date >= ?
-                group by year(shipment_date), month(shipment_date)
+                group by concat(year(shipment_date), '-', lpad(month(shipment_date), 2, '0'))
                 """, tenantId, firstMonth), false);
         mergeMonthly(byMonth, "salesAmount", "salesCost", jdbcTemplate.queryForList("""
                 select concat(year(return_date), '-', lpad(month(return_date), 2, '0')) as biz_month,
                        sum(total_amount) as amount, sum(cost_amount) as cost
                 from sal_return
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0 and return_date >= ?
-                group by year(return_date), month(return_date)
+                group by concat(year(return_date), '-', lpad(month(return_date), 2, '0'))
                 """, tenantId, firstMonth), true);
 
         List<Map<String, Object>> rows = new ArrayList<>(byMonth.values());
