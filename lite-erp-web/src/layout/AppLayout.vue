@@ -99,6 +99,10 @@
         <el-tag v-if="!userStore.isAdmin && userStore.roleNames.length" size="small" effect="plain">
           {{ userStore.roleNames.join(' / ') }}
         </el-tag>
+        <el-button link class="manual-btn" @click="openManual">
+          <el-icon><Document /></el-icon>
+          <span>使用手册</span>
+        </el-button>
         <el-dropdown @command="onCommand">
           <span class="user">
             {{ userStore.user?.realName || userStore.user?.username }}
@@ -120,6 +124,7 @@
         </router-view>
       </el-main>
     </el-container>
+    <FaqWidget />
   </el-container>
 </template>
 
@@ -127,6 +132,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
+import FaqWidget from '../components/FaqWidget.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -140,6 +146,10 @@ function onCommand(cmd) {
     userStore.logout()
     router.replace('/login')
   }
+}
+
+function openManual() {
+  window.open('/manual.html', '_blank')
 }
 </script>
 
@@ -224,6 +234,11 @@ function onCommand(cmd) {
 
 .spacer {
   flex: 1;
+}
+
+.manual-btn {
+  color: #2563eb;
+  font-size: 13px;
 }
 
 .user {
