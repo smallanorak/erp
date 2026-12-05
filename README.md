@@ -299,6 +299,7 @@ liteerp/
 - [产品需求文档（PRD）](docs/PRD.md) —— 产品、运营、用户三视角的完整设计推演
 - [技术设计方案](docs/ARCHITECTURE.md) —— 模块划分、核心决策、并发与一致性、扩展点
 - [部署指南](docs/DEPLOY.md) —— 本地、单机、Docker、生产注意事项
+- [演示账号](docs/DEMO-ACCOUNTS.md) —— 线上演示环境的 6 个账号、角色权限差异与改密后恢复办法
 - [贡献指南](docs/CONTRIBUTING.md) —— 开发规范、提交约束、代码红线
 - [更新日志](CHANGELOG.md) —— 版本变更、修复记录与升级说明
 - [v1.5.0 全景审查](docs/REVIEW-v1.5.0.md) —— 覆盖代码、界面、定价与开源运营的评估，所列问题均经接口实测
