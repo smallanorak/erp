@@ -43,7 +43,7 @@
       <div class="rail-btn" title="帮助文档" @click="openManual">
         <el-icon><Reading /></el-icon>
       </div>
-      <a class="rail-btn" title="下载使用手册" href="/manual.html" download="LiteERP使用手册.html">
+      <a class="rail-btn" title="下载使用手册" :href="baseUrl + 'manual.html'" download="LiteERP使用手册.html">
         <el-icon><Download /></el-icon>
       </a>
       <div class="rail-btn" title="意见反馈" @click="togglePanel">
@@ -75,6 +75,7 @@ const typing = ref(false)
 const busy = ref(false)
 const messages = ref([])
 const msgBox = ref(null)
+const baseUrl = import.meta.env.BASE_URL
 
 // 会话标识：刷新页面保持不变，便于 FAQ Platform 串联多轮
 const sessionId = ref(localStorage.getItem('liteerp_faq_session') || newSessionId())
@@ -104,7 +105,7 @@ function togglePanel() {
 }
 
 function openManual() {
-  window.open('/manual.html', '_blank')
+  window.open(baseUrl + 'manual.html', '_blank')
 }
 
 async function send(text) {

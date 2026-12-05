@@ -138,6 +138,7 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const collapsed = ref(false)
+const baseUrl = import.meta.env.BASE_URL
 
 onMounted(() => userStore.refresh())
 
@@ -149,7 +150,7 @@ function onCommand(cmd) {
 }
 
 function openManual() {
-  window.open('/manual.html', '_blank')
+  window.open(baseUrl + 'manual.html', '_blank')
 }
 </script>
 
