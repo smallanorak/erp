@@ -40,6 +40,46 @@
     </div>
 
     <div class="card" style="margin-top: 16px">
+      <h3 class="section-title">经营日报推送</h3>
+      <p class="muted" style="margin-top: 0">
+        每天 09:00 把前一天的销售额、毛利、应收与库存余额推到群里。
+        企业微信、钉钉、飞书的群机器人都可以直接填 webhook 地址；渠道留「自动识别」即可。
+      </p>
+      <el-form label-width="120px" style="max-width: 720px">
+        <el-form-item label="开启推送">
+          <el-switch v-model="form['digest.enabled']" active-value="true" inactive-value="false" />
+          <span class="muted" style="margin-left: 12px">关闭时不发，配置保留</span>
+        </el-form-item>
+        <el-form-item label="推送渠道">
+          <el-select v-model="form['digest.channel']" style="width: 180px">
+            <el-option label="自动识别" value="auto" />
+            <el-option label="企业微信" value="wecom" />
+            <el-option label="钉钉" value="dingtalk" />
+            <el-option label="飞书" value="feishu" />
+            <el-option label="通用 JSON" value="generic" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="Webhook 地址">
+          <el-input
+            v-model="form['digest.webhook']"
+            placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :disabled="!can('sys:setting')" :loading="saving" @click="save">
+            保存设置
+          </el-button>
+          <el-button :disabled="!can('sys:setting')" :loading="previewing" @click="previewDigest">
+            预览
+          </el-button>
+          <el-button :disabled="!can('sys:setting')" :loading="testing" @click="sendDigestTest">
+            发送测试
+          </el-button>
+        </el-form-item>
+      </el-form>
+    </div>
+
+    <div class="card" style="margin-top: 16px">
       <h3 class="section-title">已加载插件</h3>
       <el-table :data="plugins" border size="small" empty-text="未加载任何插件（核心功能不依赖插件）">
         <el-table-column prop="name" label="插件" min-width="220" />
@@ -57,6 +97,13 @@
         不需要改主流程代码。
       </p>
     </div>
+
+    <el-dialog v-model="digestVisible" title="经营日报预览" width="640px">
+      <pre class="digest-preview">{{ digestText }}</pre>
+      <template #footer>
+        <el-button @click="digestVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -74,6 +121,10 @@ const form = reactive({})
 const plugins = ref([])
 const saving = ref(false)
 const backingUp = ref(false)
+const previewing = ref(false)
+const testing = ref(false)
+const digestVisible = ref(false)
+const digestText = ref('')
 
 async function load() {
   const values = await settingApi.all()
@@ -98,6 +149,28 @@ async function save() {
 }
 
 onMounted(load)
+
+async function previewDigest() {
+  previewing.value = true
+  try {
+    const data = await settingApi.digestPreview()
+    digestText.value = data.content
+    digestVisible.value = true
+  } finally {
+    previewing.value = false
+  }
+}
+
+async function sendDigestTest() {
+  testing.value = true
+  try {
+    const data = await settingApi.digestTest()
+    const channel = { wecom: '企业微信', dingtalk: '钉钉', feishu: '飞书', generic: '通用 JSON' }[data.channel] || data.channel
+    ElMessage.success(`已发送到${channel}，去群里看一眼`)
+  } finally {
+    testing.value = false
+  }
+}
 
 async function downloadBackup() {
   backingUp.value = true
@@ -132,5 +205,16 @@ async function downloadBackup() {
   margin: 0 0 16px;
   font-size: 15px;
   font-weight: 600;
+}
+
+.digest-preview {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f7f8fa;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 </style>

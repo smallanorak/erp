@@ -23,6 +23,8 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 TAG = str(int(time.time()))[-6:]
@@ -420,6 +422,49 @@ def main():
         expect(deal.get("customerName"), "最近成交价没有带客户名，销售会把它当成本客户的历史价")
 
     step("库龄 / 月度趋势 / 最近成交价", insight_reports)
+
+    def digest_push():
+        """在本地起一个假群机器人，验证日报是真的发出去了，而不是只在页面上拼了段文字。"""
+        received = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                received["body"] = self.rfile.read(length).decode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"errcode":0,"errmsg":"ok"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            ok("PUT", "/api/system/settings",
+               {"digest.enabled": "true", "digest.channel": "wecom",
+                "digest.webhook": f"http://127.0.0.1:{port}/hook"}, token)
+            preview = ok("GET", "/api/system/digest/preview", None, token)
+            content = preview.get("content") or ""
+            expect(preview.get("webhookConfigured") is True, f"预览没读到 webhook 配置：{preview}")
+            expect("经营日报" in content, f"日报缺标题：{content[:80]}")
+            expect("销售出库" in content and "毛利" in content, "日报缺销售或毛利行")
+            expect("应收余额" in content and "库存结存" in content, "日报缺往来或库存行")
+
+            sent = ok("POST", "/api/system/digest/test", None, token)
+            expect(sent.get("channel") == "wecom", f"渠道应为 wecom，实际 {sent.get('channel')}")
+            expect(received.get("body"), "webhook 端没有收到请求")
+            payload = json.loads(received["body"])
+            expect(payload.get("msgtype") == "markdown", f"企业微信应发 markdown：{payload}")
+            expect("经营日报" in payload["markdown"]["content"], "推送正文缺标题")
+        finally:
+            ok("PUT", "/api/system/settings",
+               {"digest.enabled": "false", "digest.webhook": ""}, token)
+            server.shutdown()
+
+    step("经营日报推送（真实投递）", digest_push)
 
     return finish()
 

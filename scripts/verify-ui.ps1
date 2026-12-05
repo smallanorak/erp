@@ -197,9 +197,10 @@ try {
     # 4) 系统设置：备份入口必须在（接口做了但界面没入口，等于没做）
     Eval "location.hash = '#/system/settings'" | Out-Null
     Start-Sleep -Seconds 4
-    $settings = Eval 'JSON.stringify({ backup: document.body.innerText.includes("数据备份"), buttons: [...document.querySelectorAll("button")].map(b => b.innerText.trim()).filter(Boolean) })'
+    $settings = Eval 'JSON.stringify({ backup: document.body.innerText.includes("数据备份"), digest: document.body.innerText.includes("经营日报推送"), buttons: [...document.querySelectorAll("button")].map(b => b.innerText.trim()).filter(Boolean) })'
     Write-Host "  设置: $settings"
     if ($settings -notmatch '"backup":true') { $errors.Add("系统设置页缺少备份入口: $settings") }
+    if ($settings -notmatch '"digest":true') { $errors.Add("系统设置页缺少经营日报推送入口: $settings") }
     Shot '12-backup'
 
     if ($errors.Count -gt 0) {

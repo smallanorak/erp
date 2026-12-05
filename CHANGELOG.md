@@ -13,6 +13,12 @@
 
 ### 新增
 
+- **经营日报推送**：每天 09:00 把前一日的销售、毛利、应收、库存结存推到企业微信群，也支持钉钉、飞书与通用 webhook
+  - `GET /api/system/digest/preview` 预览正文，`POST /api/system/digest/test` 立即发一条
+  - 渠道可自动识别（按 webhook 域名）或显式指定；配置按账套隔离，多租户各推各的
+  - 定时任务遍历开启了推送的账套，单个失败只记日志、不重试、不影响其他账套
+- **系统参数**新增 `digest.enabled` / `digest.channel` / `digest.webhook`，设置页可直接配置与测试
+
 - **信用额度校验**：销售订单确认时比对"未结应收 + 本单金额"与客户额度，超额拒绝，提示中给出额度、已占用与超出金额
   - `GET /api/sal/customers/{id}/credit` 返回额度快照，订单表单顶部实时显示"授信 / 已占用 / 本单 / 确认后剩余"
   - 额度为 0 或空表示不设限，老数据行为不变
@@ -33,6 +39,7 @@
 
 ### 变更
 
+- **销售订单行显示限价**：选中物料即显示「限价 X」，低于限价时红字提示，不再靠提交后试错
 - **模块与制品命名统一**：Maven 模块 `erp-*` 改为 `lite-erp-*`（目录与 `artifactId` 同步），根 `artifactId` 改为 `lite-erp`，产物仍为 `lite-erp-server/target/lite-erp.jar`
 - **仓库与目录命名统一**：GitHub 仓库改为 `smallanorak/liteerp`，本地工作目录改为 `liteerp`，文档中的克隆地址、路径与 Docker 构建上下文同步更新
 

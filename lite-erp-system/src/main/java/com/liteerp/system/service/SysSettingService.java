@@ -28,6 +28,10 @@ public class SysSettingService {
     public static final String PRINT_FOOTER = "print.footer";
     public static final String DEFAULT_WAREHOUSE_ID = "inventory.defaultWarehouseId";
     public static final String EXPIRY_WARN_DAYS = "inventory.expiryWarnDays";
+    /** 经营日报：开关、渠道（auto/wecom/dingtalk/feishu/generic）、webhook 地址。 */
+    public static final String DIGEST_ENABLED = "digest.enabled";
+    public static final String DIGEST_CHANNEL = "digest.channel";
+    public static final String DIGEST_WEBHOOK = "digest.webhook";
 
     private final SysSettingMapper settingMapper;
 

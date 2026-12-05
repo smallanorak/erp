@@ -191,7 +191,9 @@ export const reportApi = {
 export const settingApi = {
   all: () => request.get('/system/settings'),
   save: (data) => request.put('/system/settings', data),
-  plugins: () => request.get('/system/plugins')
+  plugins: () => request.get('/system/plugins'),
+  digestPreview: () => request.get('/system/digest/preview'),
+  digestTest: () => request.post('/system/digest/test')
 }
 
 export const tenantApi = {

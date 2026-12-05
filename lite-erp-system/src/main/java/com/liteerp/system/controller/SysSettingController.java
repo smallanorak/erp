@@ -34,6 +34,9 @@ public class SysSettingController {
         values.putIfAbsent(SysSettingService.COMPANY_NAME, "LiteERP");
         values.putIfAbsent(SysSettingService.PRINT_FOOTER, "LiteERP · 开源进销存");
         values.putIfAbsent(SysSettingService.EXPIRY_WARN_DAYS, "30");
+        values.putIfAbsent(SysSettingService.DIGEST_ENABLED, "false");
+        values.putIfAbsent(SysSettingService.DIGEST_CHANNEL, "auto");
+        values.putIfAbsent(SysSettingService.DIGEST_WEBHOOK, "");
         return Result.ok(values);
     }
 

@@ -105,6 +105,9 @@
                 上次 {{ lastDealText(row) }}
                 <el-button link type="primary" size="small" @click="applyLastDeal(row)">套用</el-button>
               </div>
+              <div v-if="floorPrice(row)" class="muted floor-hint">
+                限价 {{ floorInInputUnit(row) }}
+              </div>
               <div v-if="belowFloor(row)" class="floor-warn">
                 低于最低价 {{ floorInInputUnit(row) }}
               </div>
@@ -527,5 +530,10 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.4;
   color: #9ca3af;
+}
+.floor-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
 }
 </style>

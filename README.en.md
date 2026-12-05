@@ -142,7 +142,7 @@ Three reports for periodic review:
 | Invoices | Input/output invoice ledger, **invoice-document matching (partial, unmatch, balance checks), smart suggestions, discrepancy list** |
 | Reports | Management dashboard, margin ranking by customer/material, inventory turnover days, purchase price trend, **Excel export for all four reports (with the calculation basis written inside the file)**, customer/supplier statements |
 | Printing | A4 templates for receipts, shipments and statements, with amount-in-words and signature blocks |
-| System | Multi-tenant provisioning/suspension/renewal, JWT login (**optional tenant code for multi-tenant logins**), 30 permission codes with menu/route/button levels, user management, audit log, system settings, **plugin SPI**, **one-click backup**, **traceId + admin metrics** |
+| System | Multi-tenant provisioning/suspension/renewal, JWT login (**optional tenant code for multi-tenant logins**), 30 permission codes with menu/route/button levels, user management, audit log, system settings, **daily digest push** (WeCom / DingTalk / Feishu, previous-day numbers at 09:00, with preview and manual send), **plugin SPI**, **one-click backup**, **traceId + admin metrics** |
 | Mobile | `/m`: scan or type a code to check stock and near-expiry items |
 
 ---
