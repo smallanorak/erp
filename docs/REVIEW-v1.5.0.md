@@ -247,7 +247,7 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 | 3 | 登录防护 | 失败 5 次锁定；白名单与实现对齐 |
 | 4 | 首屏瘦身 | gzip < 150 KB |
 | 5 | 仓库转 public + 英文 README + GIF + 示例环境 | 外部可访问，具备评估入口 |
-| 6 | 备份/恢复脚本 | 一条命令导出，恢复后冒烟全绿 |
+| 6 | 备份/恢复脚本 | 单命令导出，恢复后冒烟测试通过 |
 
 ### v1.7.0 经营指标与移动端
 信用额度校验、最低售价拦截、最近成交价、日报推送（企业微信/钉钉 webhook）、手机端看板、库龄分析、趋势图。
@@ -263,7 +263,7 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 | --- | --- |
 | ID 精度丢失 | `python prec_test.py`：id 差 1，GET 返回 null，保存报"编码已存在" |
 | 仓库 private 状态 | GitHub API `repos/smallanorak/erp`（带 token） |
-| CI 三 job 全绿、含 docker 推送 | Actions API `runs?per_page=5` → v1.5.0 三个 job `success` |
+| CI 三个 job 通过，含 docker 推送 | Actions API `runs?per_page=5` → v1.5.0 三个 job `success` |
 | 信用额度不生效 | 全仓 grep `creditLimit` 仅 2 处，均为主数据读写 |
 | 默认口令与明文日志 | `AdminInitializer.java` `ensureAdmin()` |
 | 首屏 1.2 MB | `npm run build` 输出 `1,229.98 kB / gzip 396.65 kB` |

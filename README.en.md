@@ -1,6 +1,6 @@
 # LiteERP
 
-**A lightweight, open-source ERP for small and mid-sized businesses: purchasing, inventory, sales, receivables/payables and management reports — running with one command.**
+**An open-source, lightweight ERP for small and mid-sized businesses: purchasing, inventory, sales, receivables/payables and management reporting, deployed with a single command.**
 
 [简体中文](README.md) | English
 
@@ -13,11 +13,11 @@
 
 ---
 
-## Scope and trade-offs
+## Positioning and scope
 
 Odoo requires a Python stack and PostgreSQL; ERPNext recommends 8 GB of RAM and needs substantial customization work; SaaS ERPs charge per seat and keep cost prices on vendor infrastructure.
 
-LiteERP covers the recurring purchase–inventory–sales–AR/AP flow of a 5–50 person trading company, with one deployable unit and a small codebase:
+LiteERP covers the purchase–inventory–sales–AR/AP workflow of 5–50 person trading companies with a single deployable unit and a compact codebase:
 
 - One Spring Boot process — no microservices
 - H2 file database for a zero-dependency start; MySQL + one compose file for production
@@ -39,7 +39,7 @@ cd erp-web && npm install && npm run dev
 
 Open http://localhost:5173 and sign in with `admin / admin123`. API docs: http://localhost:8080/doc.html
 
-Populate sample data (repeatable):
+To initialize business data (repeatable):
 
 ```bash
 BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
@@ -55,7 +55,7 @@ Before going live: set `JWT_SECRET` (≥32 bytes — the app refuses to start wi
 
 ---
 
-## Backup and restore
+## Backup and recovery
 
 Backup and restore are two scripts:
 
@@ -65,9 +65,9 @@ python3 scripts/restore.py --file backups/liteerp-backup-*.zip --data-dir data
 python3 scripts/smoke_test.py                    # must be all green after restore
 ```
 
-The archive contains `manifest.json` (schema version + row counts for 11 key tables) plus the database payload. H2 uses `BACKUP TO` (online, no downtime); MySQL shells out to `mysqldump` and exits with an error if the binary is missing, rather than producing an empty archive.
+The archive contains `manifest.json` (schema version and row counts for 11 key tables) plus the database payload. H2 uses the native `BACKUP TO` (online, no downtime); MySQL invokes `mysqldump` and exits with an error if the binary is missing, rather than producing an empty archive.
 
-Restore drill: back up at 20 materials → add `SENTINEL-001` → stop, restore, start → the sentinel is gone, counts are back, smoke test green. The old database is renamed to `data.before-restore-<timestamp>` rather than deleted.
+Restore drill result: 20 materials at backup time, one `SENTINEL-001` record added, service stopped and restored; the sentinel is gone, row counts return to 20 and the smoke test passes. The old database is renamed to `data.before-restore-<timestamp>` rather than deleted.
 
 ---
 
@@ -75,20 +75,20 @@ Restore drill: back up at 20 materials → add `SENTINEL-001` → stop, restore,
 
 Every request carries a 16-character `traceId` in the `X-Trace-Id` header, in the response body, and at the start of every log line. Requests slower than one second get their own `慢请求` warning line. `/actuator/metrics` (including per-endpoint latency percentiles) is admin-only.
 
-To diagnose a slow save, take the `traceId` shown at the bottom-right of the page: the `X-Trace-Id` header, the response body and every log line carry the same value.
+To diagnose slow save operations, start from the `traceId`: it is shown at the bottom-right of the page and matches the `X-Trace-Id` header, response body and log line.
 
 ---
 
-## Sales guardrails
+## Sales policy controls
 
-Two checks run on sales orders:
+Sales orders are validated at two points:
 
 - **Credit limit** — checked when an order is *confirmed*, not saved: drafts stay free to edit, confirmation reserves the customer's open receivables plus this order against the limit. Zero/empty means unlimited.
 - **Floor price** — `min_price` per material, compared in main-unit terms so "quoted per ton, limited per kg" can't slip through. Below it needs `sal:price-override`; over-credit needs `sal:credit-override`. Both codes ship granted to admins only.
 
 The order dialog shows live credit usage (limit / used / this order / remaining), and a row turns red as soon as its quoted price drops below the floor.
 
-## Management reports
+## Management reporting
 
 Three reports for periodic review:
 
@@ -98,7 +98,7 @@ Three reports for periodic review:
 
 ---
 
-## How it compares
+## Comparison with comparable products
 
 | | **LiteERP** | Odoo | ERPNext | Kingdee Jingdouyun |
 | --- | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ Three reports for periodic review:
 | License | MIT (closed-source forks allowed) | LGPL / Enterprise | GPLv3 | commercial |
 | Deliberately out of scope | manufacturing, GL, HR | everything, hence heavier | same | focused on micro-business |
 
-**Scope note: LiteERP targets self-hosted purchasing, inventory, sales and AR/AP with reconcilable figures. Choose Odoo or ERPNext when full module coverage and an implementation budget are acceptable.**
+**Positioning: LiteERP targets self-hosted purchasing, inventory, sales and AR/AP with reconcilable figures. Odoo or ERPNext are the appropriate choice when full module coverage and an implementation budget are available.**
 
 ---
 
@@ -128,7 +128,7 @@ Three reports for periodic review:
 
 ---
 
-## What is implemented
+## Capability matrix
 
 | Area | Capability |
 | --- | --- |
@@ -140,33 +140,33 @@ Three reports for periodic review:
 | Tax | Documents store amount, net amount and tax amount; per-material tax rate (13% default); AR/AP and invoice ledgers share the same basis |
 | AR/AP | Receivables/payables ledger (with opening import), four-bucket aging, per-partner summary, settlements, line-by-line write-off and un-write-off |
 | Invoices | Input/output invoice ledger, **invoice-document matching (partial, unmatch, balance checks), smart suggestions, discrepancy list** |
-| Reports | Owner dashboard, margin ranking by customer/material, inventory turnover days, purchase price trend, **Excel export for all four reports (with the calculation basis written inside the file)**, customer/supplier statements |
+| Reports | Management dashboard, margin ranking by customer/material, inventory turnover days, purchase price trend, **Excel export for all four reports (with the calculation basis written inside the file)**, customer/supplier statements |
 | Printing | A4 templates for receipts, shipments and statements, with amount-in-words and signature blocks |
 | System | Multi-tenant provisioning/suspension/renewal, JWT login (**optional tenant code for multi-tenant logins**), 30 permission codes with menu/route/button levels, user management, audit log, system settings, **plugin SPI**, **one-click backup**, **traceId + admin metrics** |
 | Mobile | `/m`: scan or type a code to check stock and near-expiry items |
 
 ---
 
-## Numbers you can audit
+## Calculation basis and boundaries
 
-Every number in the UI has a stated algorithm — that matters more than a nice-looking number:
+Every metric has a stated calculation method, so report figures can be reconciled against source documents:
 
 - **Inventory cost**: moving weighted average. Receipts recompute `(old value + incoming value) / (old qty + incoming qty)`; issues are costed at the current average.
 - **Gross margin**: confirmed shipments minus confirmed sales returns, minus cost of goods shipped. Undelivered orders excluded.
 - **Turnover days**: ending inventory value ÷ average daily cost of goods shipped over the range.
-- **Statement**: ending = opening + period activity − period payments. If those three do not reconcile, the books are wrong.
-- **Batch balance**: no batch-balance table — it is aggregated from the movement ledger, so it cannot drift.
+- **Statement**: ending = opening + period activity − period payments. The three figures must reconcile; otherwise the account is treated as inconsistent.
+- **Batch balance**: aggregated from the movement ledger rather than a separate balance table, so batch and stock quantities share one source.
 - **Multi-UoM**: stock, cost and reports are always in the primary unit; secondary units exist only at data entry.
 
 ---
 
-## Tech stack
+## Technology stack
 
 - **Backend**: JDK 17, Spring Boot 3.3, MyBatis-Plus 3.5, Flyway, Spring Security + JWT, Apache POI
 - **Database**: MySQL 8 (production) / H2 file database (dev and local use, MySQL compatibility mode)
 - **Frontend**: Vue 3.5, Vite 5, Element Plus (on-demand imports, **101 KB gzip first load**), Pinia
 - **Deploy**: Docker Compose + Nginx
-- **CI**: GitHub Actions — `mvn verify`, frontend build, **boots the jar and runs real HTTP smoke tests plus a backup check**, builds and pushes the image on tags
+- **CI**: GitHub Actions — `mvn verify`, frontend build, **starts the application to run HTTP smoke tests and a backup check**, builds and pushes the image on tags
 
 ## Verification
 
