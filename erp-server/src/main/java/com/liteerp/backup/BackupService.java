@@ -30,7 +30,7 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>数据库两态：
  * <ul>
- *   <li>H2（单机 / 演示）：用 H2 自己的 {@code BACKUP TO}，在线一致，不用停服</li>
+ *   <li>H2（单机 / 本地）：用 H2 自己的 {@code BACKUP TO}，在线一致，不用停服</li>
  *   <li>MySQL（生产）：优先调 {@code mysqldump}；没有就明确报错，不假装备份成功</li>
  * </ul>
  */
@@ -130,7 +130,7 @@ public class BackupService {
         try {
             return h2BackupVia("BACKUP TO");
         } catch (Exception e) {
-            // 内存库（test profile / 演示模式）不支持 BACKUP TO，退成逻辑备份 SCRIPT
+            // 内存库（test profile / 内存模式）不支持 BACKUP TO，退成逻辑备份 SCRIPT
             if (String.valueOf(e.getMessage()).contains("not persistent")) {
                 log.info("当前 H2 非文件库，改用 SCRIPT 逻辑备份");
                 return h2BackupVia("SCRIPT TO");

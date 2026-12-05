@@ -62,7 +62,7 @@ public class AdminInitializer implements ApplicationRunner {
                         insert into sys_tenant(id, code, name, status, plan, contact_name, created_at, updated_at, deleted)
                         values(?,?,?,?,?,?,?,?,0)
                         """,
-                DEFAULT_TENANT_ID, "demo", "演示账套", 1, "STANDARD", "管理员",
+                DEFAULT_TENANT_ID, "demo", "默认账套", 1, "STANDARD", "管理员",
                 LocalDateTime.now(), LocalDateTime.now());
         log.info("已创建默认租户 demo（id={}）", DEFAULT_TENANT_ID);
     }

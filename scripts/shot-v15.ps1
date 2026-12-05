@@ -92,7 +92,7 @@ try {
     Login 'fresh_admin' 'fresh123456'
     Shot '09-setup-wizard'
 
-    # 2) 演示租户：物料档案（副单位列）与报表页（导出按钮）
+    # 2) 默认账套：物料档案（副单位列）与报表页（导出按钮）
     Login 'admin' 'admin123'
     Goto '/md/materials' 5
     Shot '10-materials-unit'

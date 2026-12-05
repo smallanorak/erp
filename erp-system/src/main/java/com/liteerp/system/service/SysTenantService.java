@@ -77,7 +77,7 @@ public class SysTenantService {
             throw BizException.of(ErrorCode.PARAM_ERROR, "状态只能是 0（停用）或 1（启用）");
         }
         if (id == 1L && status == 0) {
-            throw BizException.of(ErrorCode.PARAM_ERROR, "默认演示租户不允许停用，否则谁也进不来");
+            throw BizException.of(ErrorCode.PARAM_ERROR, "默认账套不允许停用，否则谁也进不来");
         }
         tenant.setStatus(status);
         tenantMapper.updateById(tenant);

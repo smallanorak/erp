@@ -4,7 +4,7 @@
 
 | 方式 | 适用 | 耗时 | 依赖 |
 | --- | --- | --- | --- |
-| H2 内存库 | 试用、演示、开发 | 1 分钟 | 只要 JDK 17 |
+| H2 内存库 | 试用、开发 | 1 分钟 | 只要 JDK 17 |
 | MySQL 单机 | 正式使用（推荐） | 10 分钟 | JDK 17 + MySQL 8 |
 | Docker Compose | 正式使用、不想装 JDK | 5 分钟 | Docker + Compose |
 
@@ -32,7 +32,7 @@ node -v
 
 ## 二、方式一：H2 内存库（最快体验）
 
-数据存在内存里，进程停止即清空，重启自动重建演示数据。适合试用和开发调试。
+数据存在内存里，进程停止即清空，重启自动重建初始数据。适合试用和开发调试。
 
 ```bash
 # 1. 构建
@@ -115,7 +115,7 @@ docker compose -f deploy/docker-compose.yml logs -f server
 
 不再需要手工 `npm run build` 再拷 `dist/`——`Dockerfile.web` 自带 `node build → nginx` 两阶段，并内置 `nginx.conf`。
 
-访问 `http://服务器IP/`。想让它看起来像真在用的系统：
+访问 `http://服务器IP/`。需要初始数据（可选）：
 
 ```bash
 docker compose -f deploy/docker-compose.yml exec server sh -c \
@@ -123,7 +123,7 @@ docker compose -f deploy/docker-compose.yml exec server sh -c \
   echo "镜像未带 python，可在宿主机执行：BASE_URL=http://服务器IP/api python3 scripts/seed_demo.py"
 ```
 
-演示数据脚本是可选的，生产环境不要跑。
+该脚本只灌主数据与示例单据，生产环境不要执行。
 
 **默认端口与密码**（生产必须改）：
 

@@ -106,7 +106,7 @@ CREATE INDEX idx_material_barcode ON md_material(tenant_id, barcode);
 - 版本号连续递增，不跳号、不复用。
 - 每个脚本可重复执行不会爆炸的写法优先（`IF NOT EXISTS`），但不强制。
 - 新表必须带 `tenant_id`、`created_at`、`updated_at`、`created_by`、`updated_by`、`deleted`。
-- 迁移脚本里**不写业务数据**（演示数据除外，且只在 `V2` 里）。
+- 迁移脚本里**不写业务数据**（`V2` 的初始数据除外）。
 
 ---
 

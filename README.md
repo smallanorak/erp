@@ -45,13 +45,13 @@ cd erp-web && npm install && npm run dev
 
 打开 http://localhost:5173 ，用 `admin / admin123` 登录。接口文档：http://localhost:8080/doc.html
 
-想让它看起来像"真公司在用"，跑一遍演示数据：
+需要一套可重复灌入的初始数据（主数据 + 一段完整业务流水）：
 
 ```bash
 BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
 ```
 
-脚本会建 6 个物料（3 个启用批次管理、1 个有保质期）、2 个仓库、2 家供应商、3 家客户，并走完采购入库、销售出库、采购退货、仓库调拨、发票登记，其中刻意留了一个**还剩 30 天到期**的批次用于演示临期预警。可重复执行。
+脚本会建 6 个物料（3 个启用批次管理、1 个有保质期）、2 个仓库、2 家供应商、3 家客户，并走完采购入库、销售出库、采购退货、仓库调拨、发票登记，其中留了一个 **30 天后到期**的批次，用来检查临期预警。可重复执行。
 
 ### 方式二：Docker Compose（MySQL 生产形态）
 
@@ -184,7 +184,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/actuator/metrics/ht
 ## 技术栈
 
 - **后端**：JDK 17 / Spring Boot 3.3 / MyBatis-Plus 3.5 / Flyway / Spring Security + JWT / Apache POI
-- **数据库**：MySQL 8（生产）/ H2 文件库（开发、演示，MySQL 兼容模式）
+- **数据库**：MySQL 8（生产）/ H2 文件库（开发、单机，MySQL 兼容模式）
 - **前端**：Vue 3.5 / Vite 5 / Element Plus（**按需引入，首屏 101 KB gzip**）/ Pinia
 - **部署**：Docker Compose + Nginx（前端在镜像内构建，不再需要手工拷 dist）
 - **CI**：GitHub Actions —— 后端 `mvn verify` + 前端 `npm run build` + **起 jar 跑真实接口冒烟与备份校验**，打 tag 时构建镜像并推 GHCR
@@ -207,7 +207,7 @@ erp/
 ├── erp-web          # Vue3 管理后台（含 /m 移动端与 /print 打印页）
 ├── deploy           # docker-compose、Dockerfile、Dockerfile.web、nginx
 ├── docs             # PRD、架构设计、部署、贡献指南、截图
-└── scripts          # 冒烟测试、演示数据、截图脚本
+└── scripts          # 冒烟测试、示例数据、截图脚本
 ```
 
 依赖方向严格单向：`接入层 → 业务域 → 主数据 → common`，不允许反向依赖。

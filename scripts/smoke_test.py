@@ -337,7 +337,7 @@ def main():
                 blocked = True      # HTTP 4xx 也算拦住了
             expect(blocked, "销售员低于最低售价下单，竟然保存成功了")
 
-            # 管理员持放行权限，同一张单应当能存下来（存完立即删，不污染演示数据）
+            # 管理员持放行权限，同一张单应当能存下来（存完立即删，不污染现有数据）
             override_id = ok("POST", "/api/sal/orders", body, token)
             ok("DELETE", f"/api/sal/orders/{override_id}", None, token)
         finally:

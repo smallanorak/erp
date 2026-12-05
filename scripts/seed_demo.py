@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-LiteERP 演示数据脚本（幂等，可重复执行）。
+LiteERP 示例数据脚本（幂等，可重复执行）。
 
 用途：
-    新装一套 LiteERP 后跑一遍，界面上就有"像真公司在用"的数据，
-    方便给老板/客户演示，也方便截图和写 README。
+    本地或新装环境灌一套主数据与业务单据，供开发调试、回归测试和截图使用。
 
 覆盖：计量单位 → 物料（含批次与保质期）→ 仓库 → 供应商/客户
       → 采购订单/入库（含一个刻意做成临期的批次）→ 销售订单/出库
@@ -17,7 +16,7 @@ LiteERP 演示数据脚本（幂等，可重复执行）。
 设计取舍：
     1. 只用标准库，和 smoke_test.py 一样不引入依赖；
     2. 按 code 查重，已经存在就复用，因此可以反复跑；
-    3. 单据不做查重——演示数据里多几张历史单据不是问题，反而更像真实场景。
+    3. 单据不做查重，重复执行会多出历史单据——这是脚本的取舍，不是 bug。
 """
 
 import json
@@ -73,7 +72,7 @@ def find_one(path, code, token):
 
 
 def main():
-    print(f"LiteERP 演示数据 · {BASE}\n")
+    print(f"LiteERP 示例数据 · {BASE}\n")
     token = ok("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})["token"]
 
     # ---------- 计量单位 ----------
@@ -237,7 +236,7 @@ def main():
 
     # ---------- 收尾统计 ----------
     overview = ok("GET", "/api/fin/reports/overview", None, token)
-    print("\n演示数据就绪，老板看板当前数据：")
+    print("\n数据就绪，看板当前值：")
     for key, label in [("salesAmount", "本月销售额"), ("grossProfit", "毛利"),
                        ("receivable", "应收"), ("payable", "应付"),
                        ("stockAmount", "库存金额")]:

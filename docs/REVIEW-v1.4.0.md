@@ -69,7 +69,7 @@
 
 **P1**
 
-1. **新装系统首屏是空的**。老板第一次登录看到八个 0，会以为系统没数据。`seed_demo.py` 解决了"演示"场景，但真实客户第一次上线仍需要"导入期初 + 建物料"的引导。建议加一个首启向导（3 步：公司信息 → 导物料 → 导期初）。
+1. **新装系统首屏是空的**。老板第一次登录看到八个 0，会以为系统没数据。`seed_demo.py` 解决了"示例数据"场景，但真实客户第一次上线仍需要"导入期初 + 建物料"的引导。建议加一个首启向导（3 步：公司信息 → 导物料 → 导期初）。
 2. **口径藏在页面注释里，没进导出**。打印出来的对账单只有数字没有口径说明，会计对账时仍会问"这个期末怎么算的"。
 
 **P2**
@@ -108,7 +108,7 @@
 
 ## 六、运营层面
 
-**已具备**：演示数据脚本、README 真截图（8 张，脚本生成不是手贴）、口径与边界章节、CI、一键部署、CHANGELOG 逐版本可读。
+**已具备**：示例数据脚本、README 真截图（8 张，脚本生成不是手贴）、口径与边界章节、CI、一键部署、CHANGELOG 逐版本可读。
 
 **P1**
 
@@ -157,7 +157,7 @@
 | 后端编译打包 | `mvn -B -o install -DskipTests` | BUILD SUCCESS，jar 68.2MB |
 | 后端单测 | `mvn -B -o test` | 7/7 通过 |
 | 业务闭环冒烟 | `python scripts/smoke_test.py` | 20/20 通过 |
-| 演示数据 | `python scripts/seed_demo.py` | 6 物料 / 2 仓 / 5 往来单位 / 8 张单据 |
+| 示例数据 | `python scripts/seed_demo.py` | 6 物料 / 2 仓 / 5 往来单位 / 8 张单据 |
 | 前端构建 | `npm run build` | 通过，主包 1.23MB（gzip 396KB） |
 | 界面截图 | `pwsh scripts/screenshot.ps1` | 8 张，`docs/screenshots/` |
 | 发布 | `git push` + tag + Release | [v1.4.0](https://github.com/smallanorak/erp/releases/tag/v1.4.0)，jar 已上传 71.5MB |

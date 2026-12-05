@@ -39,7 +39,7 @@ cd erp-web && npm install && npm run dev
 
 Open http://localhost:5173 and sign in with `admin / admin123`. API docs: http://localhost:8080/doc.html
 
-Populate demo data (repeatable):
+Populate sample data (repeatable):
 
 ```bash
 BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
@@ -163,7 +163,7 @@ Every number in the UI has a stated algorithm — that matters more than a nice-
 ## Tech stack
 
 - **Backend**: JDK 17, Spring Boot 3.3, MyBatis-Plus 3.5, Flyway, Spring Security + JWT, Apache POI
-- **Database**: MySQL 8 (production) / H2 file database (dev and demo, MySQL compatibility mode)
+- **Database**: MySQL 8 (production) / H2 file database (dev and local use, MySQL compatibility mode)
 - **Frontend**: Vue 3.5, Vite 5, Element Plus (on-demand imports, **101 KB gzip first load**), Pinia
 - **Deploy**: Docker Compose + Nginx
 - **CI**: GitHub Actions — `mvn verify`, frontend build, **boots the jar and runs real HTTP smoke tests plus a backup check**, builds and pushes the image on tags
