@@ -149,7 +149,7 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 **问题四：2026 年的合规刚需没接。** 全面数电票之后，"发票台账手工登记"是不够的，至少要支持**开票信息导出/对接**（百望、航信、税务开放平台）与**电子会计档案留存**。这是今年采购决策里权重很高的一项。
 
 **收窄建议**（写给 README 第一句）：
-> 给 5–50 人贸易与流通企业的开源进销存：**老板手机上看得懂，会计不用二次录账。**
+> 面向 5–50 人贸易与流通企业的开源进销存：**移动端可查看经营数据，会计不需重复录入。**
 
 比"轻量 ERP"更具体，也更难被 Odoo/ERPNext 直接对标。
 
@@ -167,7 +167,7 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 
 **会计（每月 1 次）**：对账、开票、结转。现状：对账单能打，凭证要重录。→ 缺导出。
 
-**一句话**：系统的"记录"很强，"提醒"和"决策"很弱。而中小企业买 ERP，买的恰恰是提醒和决策。
+**结论**：系统的记录能力完整，提醒与决策支持偏弱；后者是中小企业选型时的主要关注点。
 
 ---
 
@@ -190,68 +190,69 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 
 ## 7. 业务运营
 
-1. **没有商业化路径**。MIT 全开源 + 无付费点 = 只能赚声誉。建议开源核心 + 三条付费线：托管版（月付）、实施与数据迁移（一次性）、行业包与高级插件（审批流、打印模板设计器、BI）。这不会伤害社区，反而给企业用户"有人兜底"的安全感。
-2. **没有服务承诺**。企业选型会看 "issue 多久回"、"有没有商业支持"。README 里加一句 SLA（工作日 24h 内响应）成本为零。
-3. **没有试用入口**。企业不会为了试一个 ERP 去装 JDK。**在线 demo（只读 + 每天重置）是转化的第一步**，比任何文案都有效。
+1. **没有商业化路径**。MIT 全开源、无付费点，收入只能来自服务。可选方向：托管版（月付）、实施与数据迁移（一次性）、行业包与高级插件（审批流、打印模板设计器、BI）。企业用户选型时会关注是否有商业支持。
+2. **没有服务承诺**。企业选型会关注 issue 响应速度与是否有商业支持，README 可注明工作日 24 小时内响应。
+3. **没有试用入口**。装 JDK 再试用的门槛对非技术评估者偏高。可提供只读、每天重置的在线示例环境，便于外部评估功能。
 4. **没有部署形态梯度**：jar（有）、compose（CI 构建过镜像但没人真跑过）、k8s manifest（无）、一键脚本（无）。目标客户里 60% 只会"点下一步"。
-5. **备份/恢复没进产品**。ERP 最怕数据丢，至少要有一键备份（导出 H2/MySQL dump）与恢复说明。
+5. **备份/恢复没进产品**。ERP 的数据丢失无法补救，至少应有一键备份（导出 H2/MySQL dump）与恢复说明。
 
 ---
 
-## 8. 开源推广与 star（现状：private，0 star，0 fork）
+## 8. 仓库对外可访问性
 
-**这是当前唯一的 P0 推广问题**——仓库 `private=true`，外部访问 404，任何推广都是空转。GitHub API 实测：`stars=0 forks=0 issues=0`，创建于 2026-12-04，topics 已配（`erp, inventory-management, java17, multi-tenant, spring-boot, vue3` 等 10 个），description 中文，无 homepage。
+**现状**：仓库 `private=true`，外部访问 404。GitHub API 实测：`stars=0 forks=0 issues=0`，创建于 2026-12-04，topics 已配（`erp, inventory-management, java17, multi-tenant, spring-boot, vue3` 等 10 个），description 为中文，无 homepage。
 
-### 第 0 步（今天就能做）
-- 仓库转 **public**；确认 LICENSE、CONTRIBUTING、Issue 模板齐全（已有）
-- 补 `homepage` 指向 demo
-- Release 说明补一份**英文版**（海外是 star 主要来源）
+### 待补齐
 
-### 第 1 步：把 README 变成"转化页"
-现在 README 内容质量高但**缺三样最影响转化的东西**：
+- 仓库转 public；确认 LICENSE、CONTRIBUTING、Issue 模板齐全（已有）
+- 补 homepage（有公开地址后填写）
+- Release 说明补一份英文版
 
-1. **顶部 10 秒 GIF**（登录 → 开单 → 看板），静态截图转化率约为 GIF 的 1/3
-2. **一张对比表**：LiteERP vs Odoo vs ERPNext vs 金蝶精斗云（安装耗时、内存、是否中文原生、是否多租户、License）——这是 GitHub 搜索"erp alternative"的着陆内容
-3. **在线 demo 按钮 + 一键部署按钮**（Railway/Render/Zeabur 的 Deploy 徽章）
+### README 待补
 
-再加：英文 README（`README.en.md`）、架构图（一张 SVG）、Star History 图。
+1. 顶部一段 GIF（登录 → 开单 → 看板），比静态截图信息密度高
+2. 对比表：LiteERP vs Odoo vs ERPNext vs 金蝶精斗云（安装耗时、内存、是否中文原生、是否多租户、License），对应用户在 GitHub 上搜 `erp alternative` 的需求
+3. 在线示例环境入口与部署按钮（Railway / Render / Zeabur 的 Deploy 徽章）
 
-### 第 2 步：分发（按性价比排序）
-| 渠道 | 动作 | 预期 |
-| --- | --- | --- |
-| GitHub Topics + 关键词 | 标题含 "open source ERP / 进销存"，补 `inventory` `erp` `chinese-erp` | 长尾搜索 |
-| awesome-selfhosted / awesome-java / awesome-spring-boot | 提 PR 收录 | 稳定导流 |
-| V2EX（程序员 / 分享创造） | "我用 Spring Boot 写了个老板能看懂的进销存" | 首日爆发 |
-| 掘金 / 知乎 / 少数派 | 一篇"为什么中小企业的 ERP 都失败了"的深度文，文末放仓库 | 中文长尾 |
-| Hacker News (Show HN) / r/selfhosted / r/ERP | 英文，讲"single jar, 60MB, multi-tenant" | 海外 star 主战场 |
-| Product Hunt | 需要 demo + 英文页 | 一次性峰值 |
-| Docker Hub | 官方镜像（现在只在 GHCR 且私有） | 部署门槛 -50% |
+另外可补：英文 README（已有）、架构图（一张 SVG）。
 
-### 第 3 步：把 star 变成留存
-- 公开 ROADMAP（Projects），把"信用额度校验""凭证导出"标成 `good first issue`
-- 每个 Release 写"这一版解决了谁的什么问题"，而不是罗列 commit
-- 建一个微信群/ Discussions，前 100 个 star 手动感谢（真的有效）
+### 分发渠道
 
-**预期**：转 public + GIF + 对比表 + 一次 V2EX/HN 发布，首周 100–300 star 是可实现的；没有 demo 站点则很难破 100。
+| 渠道 | 动作 |
+| --- | --- |
+| GitHub Topics | 标题含 `open source ERP` / `进销存`，补 `inventory`、`erp`、`chinese-erp` |
+| awesome-selfhosted / awesome-java / awesome-spring-boot | 提 PR 收录 |
+| V2EX（程序员 / 分享创造） | 发项目说明，写明功能范围与启动方式 |
+| 掘金 / 知乎 | 写设计与取舍，文末附仓库地址 |
+| Hacker News (Show HN) / r/selfhosted / r/ERP | 英文说明：single jar、multi-tenant、模块边界 |
+| Product Hunt | 需要公开示例环境与英文页 |
+| Docker Hub | 官方镜像（当前只在 GHCR 且私有） |
+
+### 迭代与反馈
+
+- 公开 ROADMAP（Projects），把「信用额度校验」「凭证导出」标成 `good first issue`
+- Release 说明按「解决了什么问题」组织，不逐条罗列 commit
+- 开 Discussions 收集反馈
+
+以上为渠道清单，是否发布按实际需要决定。
 
 ---
-
 ## 9. 路线图建议
 
-### v1.6.0「修好信任」（1–2 周，全是小改动大收益）
+### v1.6.0 工程可信度（1–2 周，改动量小）
 | # | 事项 | 验收口径 |
 | --- | --- | --- |
 | 1 | Long → String 全站 | 建/改/删全链路 id 不变；前端 e2e 通过 |
 | 2 | prod fail-fast（secret/默认密码） | 不配 secret 启动即失败；首次登录强制改密 |
 | 3 | 登录防护 | 失败 5 次锁定；白名单与实现对齐 |
 | 4 | 首屏瘦身 | gzip < 150 KB |
-| 5 | 仓库转 public + 英文 README + GIF + demo | 外部可访问，star 能自然增长 |
+| 5 | 仓库转 public + 英文 README + GIF + 示例环境 | 外部可访问，具备评估入口 |
 | 6 | 备份/恢复脚本 | 一条命令导出，恢复后冒烟全绿 |
 
-### v1.7.0「老板能用」
+### v1.7.0 经营指标与移动端
 信用额度校验、最低售价拦截、最近成交价、日报推送（企业微信/钉钉 webhook）、手机端看板、库龄分析、趋势图。
 
-### v2.0.0「接得住」
+### v2.0.0 凭证与行业包
 导出代账凭证、数电票开票对接、移动收货/盘点、行业包（贸易/食品/五金）、多组织。
 
 ---
@@ -261,7 +262,7 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 | 结论 | 验证方式 |
 | --- | --- |
 | ID 精度丢失 | `python prec_test.py`：id 差 1，GET 返回 null，保存报"编码已存在" |
-| 仓库 private / 0 star | GitHub API `repos/smallanorak/erp`（带 token） |
+| 仓库 private 状态 | GitHub API `repos/smallanorak/erp`（带 token） |
 | CI 三 job 全绿、含 docker 推送 | Actions API `runs?per_page=5` → v1.5.0 三个 job `success` |
 | 信用额度不生效 | 全仓 grep `creditLimit` 仅 2 处，均为主数据读写 |
 | 默认口令与明文日志 | `AdminInitializer.java` `ensureAdmin()` |
@@ -271,6 +272,6 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 
 ---
 
-## 附：一句话给作者
+## 附：结论
 
-这套系统的**账做得比界面好，界面做得比运营好，运营做得比推广好**。下一版别再堆功能了——先把"编辑保存会失败"和"仓库是私有的"这两件事解决，投入不到两天，收益比过去五个版本加起来都大。
+当前质量分布：账务逻辑与测试优于界面，界面优于运营与对外材料。下一版优先解决「编辑保存会失败」与「仓库仍是私有」两项，改动量不大，影响面较广。

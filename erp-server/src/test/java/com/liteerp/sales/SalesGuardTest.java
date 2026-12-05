@@ -35,11 +35,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
- * 两道闸门：最低售价、信用额度。
+ * 最低售价与信用额度校验。
  *
- * <p>审查报告里「信用额度不生效」的证据是全仓 grep 只有两处主数据读写。
- * 这个类把"额度真的拦得住"和"拦错了人能放行"都写成断言，
- * 否则下次重构又把闸门删了，只有客户赖账那天才会发现。</p>
+ * <p>审查报告指出「信用额度不生效」：全仓 grep `creditLimit` 只有两处主数据读写。
+ * 这个类把校验是否生效、权限码能否放行都写成断言，
+ * 避免后续重构移除校验后无人察觉。</p>
  */
 @SpringBootTest
 @ActiveProfiles("test")

@@ -120,8 +120,8 @@ public class InventoryService {
         BigDecimal unitCost;
         BigDecimal amount;
         if (direction > 0) {
-            // 红冲链路（或任何"把货加回来"的单据）如果没带成本，绝不能按 0 计：
-            // 那会把库存金额越冲越少，账面上货还在、钱没了。
+            // 红冲等入库单据如果没带成本，不能按 0 计：
+            // 否则会把库存金额越冲越少，实物库存与账面金额不一致。
             // 缺少成本时按当前移动平均价回补，是唯一能保持金额守恒的取法。
             BigDecimal inCost;
             if (cmd.getUnitCost() != null) {

@@ -13,20 +13,20 @@
 
 ---
 
-## Why another ERP?
+## Scope and trade-offs
 
-Odoo needs a Python stack and PostgreSQL. ERPNext wants 8 GB of RAM and a heavy customization lift. SaaS ERPs charge per seat and keep your cost prices on someone else's server.
+Odoo requires a Python stack and PostgreSQL; ERPNext recommends 8 GB of RAM and needs substantial customization work; SaaS ERPs charge per seat and keep cost prices on vendor infrastructure.
 
-LiteERP takes the opposite trade-off: **cover the 80% that a 5–50 person trading company actually does every day, and make deployment plus forking as cheap as possible.**
+LiteERP covers the recurring purchase–inventory–sales–AR/AP flow of a 5–50 person trading company, with one deployable unit and a small codebase:
 
-- One Spring Boot process — no microservices to babysit
+- One Spring Boot process — no microservices
 - H2 file database for a zero-dependency start; MySQL + one compose file for production
 - Multi-tenant built in (one instance can serve several companies)
-- Every document is traceable: numbers → documents → the person who changed them
+- Documents, ledger entries and the acting user are mutually traceable
 
 ---
 
-## Run it in 30 seconds
+## Quick start
 
 ```bash
 # Backend (H2 file DB at ./data/liteerp.mv.db, survives restarts)
@@ -51,13 +51,13 @@ Production shape:
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Before going live you **must**: set `JWT_SECRET` (≥32 bytes — the app refuses to start without it), set `LITEERP_ADMIN_PASSWORD` (or let it generate a one-time password and force a change), and change the MySQL root password.
+Before going live: set `JWT_SECRET` (≥32 bytes — the app refuses to start without it), set `LITEERP_ADMIN_PASSWORD` (or let it generate a one-time password and force a change), and change the MySQL root password.
 
 ---
 
 ## Backup and restore
 
-Losing data is the one failure an ERP cannot recover from, so backup is two commands, not a paragraph in the docs:
+Backup and restore are two scripts:
 
 ```bash
 python3 scripts/backup.py --out backups          # login → admin API → verify manifest → save
@@ -65,9 +65,9 @@ python3 scripts/restore.py --file backups/liteerp-backup-*.zip --data-dir data
 python3 scripts/smoke_test.py                    # must be all green after restore
 ```
 
-The archive contains `manifest.json` (schema version + row counts for 11 key tables) plus the database payload. H2 uses `BACKUP TO` (online, no downtime); MySQL shells out to `mysqldump` and **fails loudly** if it is missing instead of handing you an empty "successful" file.
+The archive contains `manifest.json` (schema version + row counts for 11 key tables) plus the database payload. H2 uses `BACKUP TO` (online, no downtime); MySQL shells out to `mysqldump` and exits with an error if the binary is missing, rather than producing an empty archive.
 
-This was drilled, not imagined: back up at 20 materials → add `SENTINEL-001` → stop, restore, start → the sentinel is gone, counts are back, smoke test 20/20. The old database is renamed to `data.before-restore-<timestamp>` rather than deleted.
+Restore drill: back up at 20 materials → add `SENTINEL-001` → stop, restore, start → the sentinel is gone, counts are back, smoke test green. The old database is renamed to `data.before-restore-<timestamp>` rather than deleted.
 
 ---
 
@@ -75,26 +75,26 @@ This was drilled, not imagined: back up at 20 materials → add `SENTINEL-001` �
 
 Every request carries a 16-character `traceId` in the `X-Trace-Id` header, in the response body, and at the start of every log line. Requests slower than one second get their own `慢请求` warning line. `/actuator/metrics` (including per-endpoint latency percentiles) is admin-only.
 
-When a user says "saving is slow", the first question is "send me that traceId", not "have you tried restarting".
+To diagnose a slow save, take the `traceId` shown at the bottom-right of the page: the `X-Trace-Id` header, the response body and every log line carry the same value.
 
 ---
 
 ## Sales guardrails
 
-Two checks that exist because "the salesperson promised a price the boss never approved" is a normal Tuesday:
+Two checks run on sales orders:
 
-- **Credit limit** — checked when an order is *confirmed*, not saved: drafts stay free to negotiate, confirmation reserves the customer's open receivables plus this order against the limit. Zero/empty means unlimited.
+- **Credit limit** — checked when an order is *confirmed*, not saved: drafts stay free to edit, confirmation reserves the customer's open receivables plus this order against the limit. Zero/empty means unlimited.
 - **Floor price** — `min_price` per material, compared in main-unit terms so "quoted per ton, limited per kg" can't slip through. Below it needs `sal:price-override`; over-credit needs `sal:credit-override`. Both codes ship granted to admins only.
 
-The order dialog shows live credit usage (limit / used / this order / remaining), and a row turns red the moment its quoted price drops under the floor.
+The order dialog shows live credit usage (limit / used / this order / remaining), and a row turns red as soon as its quoted price drops below the floor.
 
-## Boss-facing reports
+## Management reports
 
-Three questions a small-business owner actually asks, answered by the product rather than by an afternoon in a spreadsheet:
+Three reports for periodic review:
 
-- **Inventory aging** - remaining stock is bucketed (0-30 / 31-60 / 61-90 / 90+ days) by FIFO-allocating inbound transactions. The inbound date comes from the purchase receipt's business date, so a back-dated receipt ages from that date, not from the day it was keyed in. Valued at current moving-average cost, which keeps the four buckets summing exactly to the stock value - the report can be reconciled against the ledger line by line.
-- **Monthly trend** - sales / cost / gross profit for the last N months, with empty months kept as zeros so a gap in activity does not look like a straight line.
-- **Last deal price** - the price this customer (or, for a new one, any customer) last paid, shown right under the unit price with a one-click apply. The customer name travels with it so nobody mistakes another account's price for this customer's history.
+- **Inventory aging** - remaining stock is bucketed (0-30 / 31-60 / 61-90 / 90+ days) by FIFO-allocating inbound transactions. The inbound date comes from the purchase receipt's business date, so a back-dated receipt ages from that date, not from the day it was keyed in. Valued at current moving-average cost, which keeps the four buckets summing exactly to the stock value and the report reconcilable against the ledger.
+- **Monthly trend** - sales / cost / gross profit for the last N months, with empty months kept as zeros so a gap in activity is visible rather than smoothed over.
+- **Last deal price** - the price this customer (or, for a new one, any customer) last paid, shown under the unit price with an apply button; the customer name is displayed so a price from another account is not mistaken for this customer's history.
 
 ---
 
@@ -110,9 +110,9 @@ Three questions a small-business owner actually asks, answered by the product ra
 | Credit limit / floor price | built in, permission-gated override | config or custom code | has limits, heavy setup | yes, via approval flow |
 | Customization | Java / Vue, clear module boundaries | Python, large codebase | Python + Frappe | closed |
 | License | MIT (closed-source forks allowed) | LGPL / Enterprise | GPLv3 | commercial |
-| Deliberately out of scope | manufacturing, GL, HR | everything, therefore heavy | same | focused on micro-business |
+| Deliberately out of scope | manufacturing, GL, HR | everything, hence heavier | same | focused on micro-business |
 
-**Pick LiteERP if you want one command, readable code, and numbers that reconcile. Pick Odoo/ERPNext if you need every module out of the box and can afford the implementation.**
+**Scope note: LiteERP targets self-hosted purchasing, inventory, sales and AR/AP with reconcilable figures. Choose Odoo or ERPNext when full module coverage and an implementation budget are acceptable.**
 
 ---
 
