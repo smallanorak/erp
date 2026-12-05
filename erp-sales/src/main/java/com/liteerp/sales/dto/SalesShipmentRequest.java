@@ -45,5 +45,8 @@ public class SalesShipmentRequest {
 
         @Schema(description = "批次号，物料启用批次管理时必填")
         private String batchNo;
+
+        @Schema(description = "录入单位：留空按物料主单位；可填副单位，按换算率折算")
+        private String unit;
     }
 }

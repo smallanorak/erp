@@ -12,6 +12,7 @@ import com.liteerp.masterdata.support.AbstractMasterDataService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
@@ -23,6 +24,40 @@ public class MdMaterialService extends AbstractMasterDataService<MdMaterialMappe
     public MdMaterialService(JdbcTemplate jdbcTemplate, MdUnitMapper unitMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.unitMapper = unitMapper;
+    }
+
+    @Override
+    public Long saveData(MdMaterial entity) {
+        checkAuxUnit(entity);
+        return super.saveData(entity);
+    }
+
+    /**
+     * 副单位校验：主数据是最便宜的纠错点，让它在这里就拦住。
+     *
+     * <p>不校验的后果很隐蔽——换算率配成 0，单据照常能保存，
+     * 但库存会永远记成 0，等到对账才发现。</p>
+     */
+    private void checkAuxUnit(MdMaterial entity) {
+        String auxName = entity.getAuxUnitName();
+        if (auxName == null || auxName.isBlank()) {
+            entity.setAuxUnitId(null);
+            entity.setAuxUnitName(null);
+            return;
+        }
+        if (auxName.equals(entity.getUnitName())) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "副单位不能与主单位相同");
+        }
+        if (entity.getAuxRate() == null || entity.getAuxRate().signum() <= 0) {
+            throw BizException.of(ErrorCode.PARAM_ERROR, "配置副单位时必须填写大于 0 的换算率");
+        }
+        if (entity.getAuxUnitId() == null) {
+            MdUnit unit = unitMapper.selectOne(
+                    new QueryWrapper<MdUnit>().eq("name", auxName).last("limit 1"));
+            if (unit != null) {
+                entity.setAuxUnitId(unit.getId());
+            }
+        }
     }
 
     @Override
@@ -56,6 +91,26 @@ public class MdMaterialService extends AbstractMasterDataService<MdMaterialMappe
             material.setUnitId(unit.getId());
             material.setUnitName(unit.getName());
         }
+
+        // 副单位：与单元表、页面保存走同一套校验口径
+        String auxUnitName = optional(row, "副单位");
+        if (auxUnitName != null) {
+            BigDecimal auxRate = decimal(row, "换算率", false);
+            if (auxRate == null || auxRate.signum() <= 0) {
+                throw BizException.of(ErrorCode.PARAM_ERROR,
+                        "填了副单位「" + auxUnitName + "」就必须填大于 0 的换算率");
+            }
+            if (auxUnitName.equals(material.getUnitName())) {
+                throw BizException.of(ErrorCode.PARAM_ERROR, "副单位不能与主单位相同");
+            }
+            material.setAuxUnitName(auxUnitName);
+            material.setAuxRate(auxRate);
+            MdUnit aux = unitMapper.selectOne(
+                    new QueryWrapper<MdUnit>().eq("name", auxUnitName).last("limit 1"));
+            if (aux != null) {
+                material.setAuxUnitId(aux.getId());
+            }
+        }
         return material;
     }
 
@@ -67,6 +122,8 @@ public class MdMaterialService extends AbstractMasterDataService<MdMaterialMappe
                 new ExcelUtils.Column("规格型号", false, "可留空", "M8×40"),
                 new ExcelUtils.Column("分类", false, "可留空", "标准件"),
                 new ExcelUtils.Column("计量单位", false, "需与系统内已有的单位名称一致", "个"),
+                new ExcelUtils.Column("副单位", false, "如吨、桶、箱；留空表示只按主单位录入", "吨"),
+                new ExcelUtils.Column("换算率", false, "1 副单位 = 多少主单位；填副单位则必填", "1000"),
                 new ExcelUtils.Column("条码", false, "可留空", "6901234567890"),
                 new ExcelUtils.Column("参考采购价", false, "数字，保留 2 位小数", "1.20"),
                 new ExcelUtils.Column("参考销售价", false, "数字，保留 2 位小数", "1.80"),

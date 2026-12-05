@@ -9,6 +9,7 @@ import com.liteerp.common.enums.DocStatus;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.common.util.Units;
 import com.liteerp.finance.service.ArApService;
 import com.liteerp.inventory.dto.StockChangeCommand;
 import com.liteerp.inventory.service.InventoryService;
@@ -139,8 +140,15 @@ public class PurchaseReceiptService {
             item.setMaterialCode(material.getCode());
             item.setMaterialName(material.getName());
             item.setUnitName(material.getUnitName());
-            item.setQty(row.getQty());
-            item.setPrice(row.getPrice());
+            // 多单位：录入可以按副单位，落库折算成主单位
+            BigDecimal rate = Units.rate(row.getUnit(), material.getUnitName(),
+                    material.getAuxUnitName(), material.getAuxRate());
+            item.setInputUnit(row.getUnit() != null && !row.getUnit().isBlank()
+                    ? row.getUnit() : material.getUnitName());
+            item.setInputQty(row.getQty());
+            item.setInputRate(rate);
+            item.setQty(Units.toMainQty(row.getQty(), rate));
+            item.setPrice(Units.toMainPrice(row.getPrice(), rate));
             item.setBatchNo(row.getBatchNo());
             item.setProductionDate(row.getProductionDate());
             item.setExpiryDate(row.getExpiryDate());

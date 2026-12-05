@@ -20,6 +20,13 @@ public class PurReceiptItem extends BaseEntity {
     private String materialName;
     private String unitName;
 
+    /** 录入单位名称：副单位录入时用来显示"2 吨"，qty/price 已折算成主单位 */
+    private String inputUnit;
+    /** 录入数量（按 inputUnit 计） */
+    private BigDecimal inputQty;
+    /** 1 录入单位 = inputRate 主单位 */
+    private BigDecimal inputRate;
+
     /** 批次号：物料启用批次管理时由录入人指定 */
     private String batchNo;
 

@@ -214,7 +214,11 @@ export const exportApi = {
   stocks: (params) => downloadExcel('/inv/stocks/export', params, '库存余额'),
   txns: (params) => downloadExcel('/inv/txns/export', params, '出入库流水'),
   batches: (params) => downloadExcel('/inv/batches/export', params, '批次余量'),
-  arap: (params) => downloadExcel('/fin/arap/export', params, '应收应付台账')
+  arap: (params) => downloadExcel('/fin/arap/export', params, '应收应付台账'),
+  overview: (params) => downloadExcel('/fin/reports/overview/export', params, '经营看板'),
+  grossProfit: (params) => downloadExcel('/fin/reports/gross-profit/export', params, '毛利报表'),
+  turnover: (params) => downloadExcel('/fin/reports/turnover/export', params, '库存周转'),
+  priceTrend: (params) => downloadExcel('/fin/reports/price-trend/export', params, '采购价格趋势')
 }
 
 // ---------- 批次效期 ----------

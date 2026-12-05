@@ -8,6 +8,7 @@ import com.liteerp.common.enums.DocStatus;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.common.util.Units;
 import com.liteerp.masterdata.entity.MdMaterial;
 import com.liteerp.masterdata.entity.MdSupplier;
 import com.liteerp.masterdata.entity.MdWarehouse;
@@ -113,9 +114,15 @@ public class PurchaseOrderService {
             item.setMaterialCode(material.getCode());
             item.setMaterialName(material.getName());
             item.setUnitName(material.getUnitName());
-            item.setQty(row.getQty());
+            // 多单位：录入可以按副单位（吨/桶/箱），落库一律折算成主单位
+            BigDecimal rate = Units.rate(row.getUnit(), material.getUnitName(),
+                    material.getAuxUnitName(), material.getAuxRate());
+            item.setInputUnit(StringUtils.hasText(row.getUnit()) ? row.getUnit() : material.getUnitName());
+            item.setInputQty(row.getQty());
+            item.setInputRate(rate);
+            item.setQty(Units.toMainQty(row.getQty(), rate));
             item.setReceivedQty(BigDecimal.ZERO);
-            item.setPrice(row.getPrice());
+            item.setPrice(Units.toMainPrice(row.getPrice(), rate));
             item.setAmount(row.getQty().multiply(row.getPrice()).setScale(2, RoundingMode.HALF_UP));
             item.setRemark(row.getRemark());
             items.add(item);

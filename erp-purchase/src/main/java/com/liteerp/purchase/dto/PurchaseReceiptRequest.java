@@ -53,5 +53,8 @@ public class PurchaseReceiptRequest {
 
         @Schema(description = "到期日，留空由生产日期 + 保质期推算")
         private LocalDate expiryDate;
+
+        @Schema(description = "录入单位：留空按物料主单位；可填副单位，按换算率折算")
+        private String unit;
     }
 }
