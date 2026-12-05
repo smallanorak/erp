@@ -72,6 +72,8 @@ export const salesApi = {
   deleteOrder: (id) => request.delete(`/sal/orders/${id}`),
   customerCredit: (customerId, orderId) =>
     request.get(`/sal/customers/${customerId}/credit`, { params: { orderId } }),
+  lastDeal: (materialId, customerId) =>
+    request.get(`/sal/materials/${materialId}/last-deal`, { params: { customerId } }),
 
   shipments: (params) => request.get('/sal/shipments', { params }),
   shipmentDetail: (id) => request.get(`/sal/shipments/${id}`),
@@ -180,6 +182,8 @@ export const reportApi = {
   grossProfit: (params) => request.get('/fin/reports/gross-profit', { params }),
   turnover: (params) => request.get('/fin/reports/turnover', { params }),
   priceTrend: (params) => request.get('/fin/reports/price-trend', { params }),
+  inventoryAging: () => request.get('/fin/reports/inventory-aging'),
+  monthlyTrend: (months) => request.get('/fin/reports/trend', { params: { months } }),
   statement: (params) => request.get('/fin/arap/statement', { params })
 }
 

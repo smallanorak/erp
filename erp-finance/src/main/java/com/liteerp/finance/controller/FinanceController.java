@@ -265,6 +265,19 @@ public class FinanceController {
         return Result.ok(reportService.priceTrend(materialId, startDate, endDate));
     }
 
+    @Operation(summary = "库龄分析：按先进先出摊销的库存账龄分档")
+    @GetMapping("/reports/inventory-aging")
+    public Result<Map<String, Object>> inventoryAging() {
+        return Result.ok(reportService.inventoryAging());
+    }
+
+    @Operation(summary = "月度经营趋势：近 N 个月销售额 / 成本 / 毛利")
+    @GetMapping("/reports/trend")
+    public Result<List<Map<String, Object>>> monthlyTrend(
+            @RequestParam(required = false) Integer months) {
+        return Result.ok(reportService.monthlyTrend(months));
+    }
+
     // ---------------- 报表导出 ----------------
     //
     // 报表注定要被转发：老板发到微信群、财务贴进月报。所以口径必须跟着文件走，

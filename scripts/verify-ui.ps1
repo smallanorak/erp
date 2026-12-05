@@ -166,6 +166,31 @@ try {
     if ($gate -notmatch '"credit":true') { $errors.Add("销售订单表单没有显示客户授信: $gate") }
     Shot '13-credit-floor'
 
+    # 3c) 经营报表：库龄与趋势图必须在页面上（接口做了、页面没入口，等于没做）
+    Eval "location.hash = '#/fin/reports'" | Out-Null
+    Start-Sleep -Seconds 6
+    $tabs = Eval 'JSON.stringify([...document.querySelectorAll(".el-tabs__item")].map(t => t.innerText.trim()))'
+    Write-Host "  报表页签: $tabs"
+    if ($tabs -notmatch '库龄分析') { $errors.Add("报表页缺少库龄分析页签: $tabs") }
+    if ($tabs -notmatch '月度趋势') { $errors.Add("报表页缺少月度趋势页签: $tabs") }
+
+    $clicked = Eval '(() => { const t = [...document.querySelectorAll(".el-tabs__item")].find(x => x.innerText.includes("库龄分析")); if (!t) return "no-tab"; t.click(); return "clicked" })()'
+    Start-Sleep -Seconds 3
+    $aging = Eval 'JSON.stringify({ buckets: ["0-30天","31-60天","61-90天","90天以上"].filter(t => document.body.innerText.includes(t)), rows: document.querySelectorAll(".el-table__body-wrapper tr").length, total: document.body.innerText.includes("占比") })'
+    Write-Host "  库龄: $clicked / $aging"
+    if ($clicked -ne 'clicked') { $errors.Add("点不到库龄分析页签: $clicked") }
+    if ($aging -notmatch '"buckets":\["0-30天","31-60天","61-90天","90天以上"\]') { $errors.Add("库龄四档没凑齐: $aging") }
+    if ($aging -notmatch '"total":true') { $errors.Add("库龄卡片缺少占比: $aging") }
+    Shot '14-aging'
+
+    $clicked = Eval '(() => { const t = [...document.querySelectorAll(".el-tabs__item")].find(x => x.innerText.includes("月度趋势")); if (!t) return "no-tab"; t.click(); return "clicked" })()'
+    Start-Sleep -Seconds 3
+    $trend = Eval 'JSON.stringify({ bars: document.querySelectorAll(".trend-chart rect").length, labels: document.querySelectorAll(".trend-chart text").length })'
+    Write-Host "  趋势: $clicked / $trend"
+    if ($clicked -ne 'clicked') { $errors.Add("点不到月度趋势页签: $clicked") }
+    if ($trend -notmatch '"bars":([6-9]|\d{2,})') { $errors.Add("趋势图没有画出柱子: $trend") }
+    Shot '15-trend'
+
     # 4) 系统设置：备份入口必须在（接口做了但界面没入口，等于没做）
     Eval "location.hash = '#/system/settings'" | Out-Null
     Start-Sleep -Seconds 4

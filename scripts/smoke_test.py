@@ -388,6 +388,39 @@ def main():
 
     step("信用额度闸门（超额确认被拒）", credit_gate)
 
+    def insight_reports():
+        """v1.7 老板视角：库龄、月度趋势、最近成交价。
+
+        库龄这里只验"四档金额加起来等于总金额"——具体分档逻辑由 SalesInsightTest 用
+        造好的 FIFO 数据逐档断言，冒烟跑在真实数据上，算不出精确期望值，
+        但"合计对不上"这种错法一定是真的错。
+        """
+        aging = ok("GET", "/api/fin/reports/inventory-aging", None, token)
+        buckets = aging.get("buckets") or []
+        expect(len(buckets) == 4, f"库龄应返回四档，实际 {len(buckets)}")
+        expect([b.get("label") for b in buckets] == ["0-30天", "31-60天", "61-90天", "90天以上"],
+               "库龄档位名称或顺序不对")
+        total = round(sum(as_big(b.get("amount")) for b in buckets), 2)
+        expect(total == as_big(aging.get("totalAmount")),
+               f"库龄四档合计 {total} 与 totalAmount {aging.get('totalAmount')} 不一致")
+        expect("rows" in aging, "库龄缺明细行")
+
+        trend = ok("GET", "/api/fin/reports/trend?months=6", None, token)
+        expect(len(trend) == 6, f"月度趋势应返回 6 个月，实际 {len(trend)}")
+        for row in trend:
+            expect(row.get("month") and "salesAmount" in row and "grossProfit" in row,
+                   f"趋势行字段缺失：{row}")
+        months = [row["month"] for row in trend]
+        expect(months == sorted(months), "趋势月份未按时间升序")
+
+        # 前面那个已确认出库单卖了 20 件、单价 30，最近成交价必须能带出来
+        deal = ok("GET", f"/api/sal/materials/{state['materialId']}/last-deal", None, token)
+        expect(deal, "最近成交价为空，但该物料已有确认出库")
+        expect(as_big(deal.get("price")) == 30.0, f"最近成交价应为 30，实际 {deal.get('price')}")
+        expect(deal.get("customerName"), "最近成交价没有带客户名，销售会把它当成本客户的历史价")
+
+    step("库龄 / 月度趋势 / 最近成交价", insight_reports)
+
     return finish()
 
 
