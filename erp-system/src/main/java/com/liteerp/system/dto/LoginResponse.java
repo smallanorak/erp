@@ -32,5 +32,7 @@ public class LoginResponse implements Serializable {
         private boolean admin;
         private List<String> roles;
         private List<String> permissions;
+        /** 首次登录必须改密（生产初始管理员、随机口令账号为 true） */
+        private boolean mustChangePassword;
     }
 }

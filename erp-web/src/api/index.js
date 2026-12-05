@@ -3,7 +3,8 @@ import request from './request'
 // ---------- 认证 ----------
 export const authApi = {
   login: (data) => request.post('/auth/login', data),
-  me: () => request.get('/auth/me')
+  me: () => request.get('/auth/me'),
+  changePassword: (data) => request.post('/auth/password', data)
 }
 
 // ---------- 角色与权限 ----------

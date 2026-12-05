@@ -42,7 +42,9 @@ management:
 
 liteerp:
   jwt:
-    secret: ${LITEERP_JWT_SECRET:liteerp-local-dev-secret-change-me-in-production}
+    # 没有默认值：未配置时启动直接失败，避免"仓库里公开的默认密钥"被带上生产。
+    # 本地开发/测试在 application-dev.yml、application-test.yml 里各自给了开发用密钥。
+    secret: ${LITEERP_JWT_SECRET:}
     ttl-hours: 12
   cors:
     allowed-origins: ${LITEERP_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}

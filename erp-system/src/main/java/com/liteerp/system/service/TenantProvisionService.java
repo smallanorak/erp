@@ -171,13 +171,15 @@ public class TenantProvisionService {
             return;
         }
         String password = rawPassword == null || rawPassword.isBlank() ? "admin123" : rawPassword;
+        // 回落到内置默认口令时，强制该账号首次登录改密：开通接口漏传密码不该变成长期弱口令
+        int mustChange = rawPassword == null || rawPassword.isBlank() ? 1 : 0;
         Long userId = nextId("sys_user");
         jdbcTemplate.update("""
                         insert into sys_user(id, tenant_id, username, password, real_name, status, is_admin,
-                                             created_at, updated_at, deleted)
-                        values(?,?,?,?,?,?,?,?,?,0)
+                                             must_change_pwd, created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,?,?,?,?,0)
                         """,
-                userId, tenantId, name, passwordEncoder.encode(password), "系统管理员", 1, 1,
+                userId, tenantId, name, passwordEncoder.encode(password), "系统管理员", 1, 1, mustChange,
                 LocalDateTime.now(), LocalDateTime.now());
 
         Long adminRoleId = jdbcTemplate.queryForObject(

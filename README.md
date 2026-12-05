@@ -58,7 +58,11 @@ BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-访问 http://localhost（Nginx 80 端口），后端首次启动自动建表。生产前务必按 [部署指南](docs/DEPLOY.md) 的检查清单替换默认密码与 JWT 密钥。
+访问 http://localhost（Nginx 80 端口），后端首次启动自动建表。**上生产前必须做三件事**（详细清单见 [部署指南](docs/DEPLOY.md)）：
+
+1. 设置 `JWT_SECRET`（≥32 字节随机串）——不设会**启动失败**，这是有意为之
+2. 设置 `LITEERP_ADMIN_PASSWORD`，或让系统生成一次性随机口令后立刻改密
+3. 改掉 MySQL 的默认 root 密码
 
 ### 方式三：只验一遍业务闭环
 
@@ -68,7 +72,7 @@ BASE_URL=http://localhost:8080 python3 scripts/smoke_test.py
 
 只用标准库，Linux / macOS / Windows 行为一致。20 步覆盖：登录 → 主数据 → 采购订单与入库 → 销售订单与出库 → 采购退货 → 仓库调拨 → 发票登记与推荐勾稽 → 经营报表 → 对账单 → Excel 导出 → 系统参数 → 插件扩展点 → 临期预警 → 草稿单 PUT 修改。
 
-后端另有 15 个 JUnit 用例（移动加权平均成本、成本结转、超量出库拦截、保质期推算、**单位折算边界 6 个**、**跨租户隔离 2 个**、鉴权与健康检查），`mvn test` 直接跑。多单位的全链路可以用 `scripts/verify_multi_unit.py` 单独验：买 2 吨 → 库存 2000 公斤、金额 6000；卖 0.5 吨 → 库存 1500 公斤。
+后端另有 19 个 JUnit 用例（移动加权平均成本、成本结转、超量出库拦截、保质期推算、**单位折算边界 6 个**、**跨租户隔离 2 个**、**主键精度回归 1 个**、**登录账套定位 3 个**、鉴权与健康检查），`mvn test` 直接跑。多单位的全链路可以用 `scripts/verify_multi_unit.py` 单独验：买 2 吨 → 库存 2000 公斤、金额 6000；卖 0.5 吨 → 库存 1500 公斤。主键精度用 `node scripts/verify_id_precision.mjs` 验——它跑在和浏览器同一套 IEEE754 语义上，比 Python 更有说服力。
 
 ---
 
@@ -169,6 +173,7 @@ erp/
 - [部署指南](docs/DEPLOY.md) —— 本地、单机、Docker、生产注意事项
 - [贡献指南](docs/CONTRIBUTING.md) —— 开发规范、提交约束、代码红线
 - [更新日志](CHANGELOG.md) —— 每个版本做了什么、修了什么、升级要注意什么
+- [v1.5.0 全景审查](docs/REVIEW-v1.5.0.md) —— 从代码、UI、定价、开源运营九个头逐条挑毛病，问题是真跑了接口才写的
 - [旧库升级演练](docs/UPGRADE-DRILL.md) —— 拿 v1.3.0 的真实库直接升到 v1.5.0 的完整记录与复现命令
 
 ---

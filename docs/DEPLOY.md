@@ -132,8 +132,10 @@ docker compose -f deploy/docker-compose.yml exec server sh -c \
 | Web 端口 | 80 | `.env` 中 `WEB_PORT` |
 | 后端端口 | 8080 | `.env` 中 `SERVER_PORT` |
 | MySQL 密码 | liteerp123 | `.env` 中 `MYSQL_PASSWORD` |
-| 管理员密码 | admin123 | `.env` 中 `LITEERP_ADMIN_PASSWORD` |
-| JWT 密钥 | 占位串 | `.env` 中 `JWT_SECRET` |
+| 管理员密码 | **无默认值**（未配置则生成一次性随机口令，并强制首次登录改密） | `.env` 中 `LITEERP_ADMIN_PASSWORD` |
+| JWT 密钥 | **无默认值，未配置直接启动失败** | `.env` 中 `JWT_SECRET`（`openssl rand -base64 48`） |
+
+> v1.5.1 起，`JWT_SECRET` 不再是"占位串也能跑"：没配或短于 32 字节，容器会立刻退出并打印生成命令。这是有意的破坏性变更——默认密钥上生产等于谁都能伪造 token。
 
 在 `deploy/` 下新建 `.env`：
 
@@ -141,7 +143,7 @@ docker compose -f deploy/docker-compose.yml exec server sh -c \
 MYSQL_ROOT_PASSWORD=换成强密码
 MYSQL_PASSWORD=换成强密码
 LITEERP_ADMIN_PASSWORD=换成强密码
-JWT_SECRET=至少32位的随机字符串
+JWT_SECRET=至少32位的随机字符串（推荐 openssl rand -base64 48）
 WEB_PORT=80
 ```
 

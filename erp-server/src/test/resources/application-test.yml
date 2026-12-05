@@ -13,6 +13,10 @@ mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
 
+liteerp:
+  jwt:
+    secret: liteerp-test-secret-0123456789abcdef
+
 logging:
   level:
     root: warn

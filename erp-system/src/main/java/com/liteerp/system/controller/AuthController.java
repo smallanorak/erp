@@ -1,6 +1,7 @@
 package com.liteerp.system.controller;
 
 import com.liteerp.common.api.Result;
+import com.liteerp.system.dto.ChangePasswordRequest;
 import com.liteerp.system.dto.LoginRequest;
 import com.liteerp.system.dto.LoginResponse;
 import com.liteerp.system.service.AuthService;
@@ -32,5 +33,12 @@ public class AuthController {
     @GetMapping("/me")
     public Result<LoginResponse.UserInfo> me() {
         return Result.ok(authService.currentUser());
+    }
+
+    @Operation(summary = "修改本人密码")
+    @PostMapping("/password")
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        authService.changePassword(request.getOldPassword(), request.getNewPassword());
+        return Result.ok();
     }
 }

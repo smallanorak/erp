@@ -22,14 +22,22 @@ public class JwtTokenProvider {
     private final SecretKey key;
     private final Duration ttl;
 
-    public JwtTokenProvider(@Value("${liteerp.jwt.secret}") String secret,
+    public JwtTokenProvider(@Value("${liteerp.jwt.secret:}") String secret,
                             @Value("${liteerp.jwt.ttl-hours:12}") long ttlHours) {
-        // 密钥长度不足 32 字节时用填充补齐，避免启动期直接抛异常影响体验
-        String normalized = secret == null ? "" : secret;
-        while (normalized.getBytes(StandardCharsets.UTF_8).length < 32) {
-            normalized = normalized + "liteerp";
+        // 不补默认值：密钥不合规必须启动失败。以前"太短就自动补齐"的做法，
+        // 等于生产忘配也能起来，任何人可以拿仓库里的默认串自签 token 冒充任意租户。
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "未配置 JWT 密钥。请设置环境变量 LITEERP_JWT_SECRET（至少 32 字节随机串），"
+                            + "可用 `openssl rand -base64 48` 生成");
         }
-        this.key = Keys.hmacShaKeyFor(normalized.getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < 32) {
+            throw new IllegalStateException(
+                    "JWT 密钥长度不足：当前 " + bytes.length + " 字节，至少需要 32 字节。"
+                            + "请重新生成 LITEERP_JWT_SECRET（可用 `openssl rand -base64 48`）");
+        }
+        this.key = Keys.hmacShaKeyFor(bytes);
         this.ttl = Duration.ofHours(ttlHours);
     }
 

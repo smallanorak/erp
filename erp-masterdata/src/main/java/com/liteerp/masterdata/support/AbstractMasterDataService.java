@@ -58,10 +58,22 @@ public abstract class AbstractMasterDataService<M extends BaseMapper<T>, T exten
     }
 
     public void deleteData(Long id) {
-        if (getById(id) == null) {
+        T entity = getById(id);
+        if (entity == null) {
             throw BizException.of(ErrorCode.NOT_FOUND);
         }
         beforeDelete(id);
+        // 逻辑删除不会释放唯一索引：如果只把 deleted 置 1，编码仍然占着坑，
+        // 用户删掉一个建错的物料后想用同一个编码重建，会被告知"编码已存在"，
+        // 而列表里又根本看不到它。所以删除时把编码改成 "<code>#<id>"：
+        // 唯一索引让出来了，历史行还留在库里可供审计。
+        if (StringUtils.hasText(entity.getCode())) {
+            String code = entity.getCode();
+            String suffix = "#" + id;
+            int keep = Math.max(0, 60 - suffix.length());
+            entity.setCode((code.length() > keep ? code.substring(0, keep) : code) + suffix);
+            updateById(entity);
+        }
         removeById(id);
     }
 

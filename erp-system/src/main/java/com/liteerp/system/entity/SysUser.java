@@ -23,4 +23,7 @@ public class SysUser extends BaseEntity {
     private Integer status;
     /** 是否租户管理员 */
     private Integer isAdmin;
+
+    /** 1 表示首次登录必须改密（初始管理员用默认/随机口令时置位） */
+    private Integer mustChangePwd;
 }
