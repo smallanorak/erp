@@ -18,6 +18,11 @@ mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
 
+liteerp:
+  jwt:
+    # 仅本地开发用；生产由 LITEERP_JWT_SECRET 注入，未注入会启动失败
+    secret: liteerp-local-dev-secret-0123456789abcdef
+
 logging:
   level:
     com.liteerp: info

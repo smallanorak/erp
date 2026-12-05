@@ -33,7 +33,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: liteerp/server:1.4.0
+    image: liteerp/server:1.5.1
     container_name: liteerp-server
     restart: unless-stopped
     depends_on:
@@ -47,8 +47,9 @@ services:
       DB_USER: liteerp
       DB_PASSWORD: ${MYSQL_PASSWORD:-liteerp123}
       DB_POOL_SIZE: "20"
-      LITEERP_JWT_SECRET: ${JWT_SECRET:-please-change-this-to-a-long-random-secret-in-production}
-      LITEERP_ADMIN_PASSWORD: ${LITEERP_ADMIN_PASSWORD:-admin123}
+      LITEERP_JWT_SECRET: ${JWT_SECRET:?未设置 JWT_SECRET。请先在 deploy/.env 里设置 JWT_SECRET=$(openssl rand -base64 48)}
+      # 留空则后端启动时生成一次性随机口令并打印到日志，且强制首次登录改密
+      LITEERP_ADMIN_PASSWORD: ${LITEERP_ADMIN_PASSWORD:-}
       SERVER_PORT: "8080"
       JAVA_OPTS: "-Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
     ports:
@@ -59,7 +60,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
-    image: liteerp/web:1.4.0
+    image: liteerp/web:1.5.1
     container_name: liteerp-web
     restart: unless-stopped
     depends_on: [server]

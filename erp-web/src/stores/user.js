@@ -52,5 +52,12 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('liteerp_user')
   }
 
-  return { token, user, isLoggedIn, isAdmin, permissions, roleNames, can, canAny, login, refresh, logout }
+  /** 改密成功后清掉标记，避免刷新页面又被弹一次 */
+  function markPasswordChanged() {
+    if (!user.value) return
+    user.value = { ...user.value, mustChangePassword: false }
+    localStorage.setItem('liteerp_user', JSON.stringify(user.value))
+  }
+
+  return { token, user, isLoggedIn, isAdmin, permissions, roleNames, can, canAny, login, refresh, logout, markPasswordChanged }
 })

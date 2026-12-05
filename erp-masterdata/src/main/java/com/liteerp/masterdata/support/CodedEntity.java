@@ -10,4 +10,7 @@ public interface CodedEntity {
     String getCode();
 
     String getName();
+
+    /** 逻辑删除时要把编码让出来（见 AbstractMasterDataService#deleteData），故需要可写 */
+    void setCode(String code);
 }

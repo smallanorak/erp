@@ -20,6 +20,23 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
     @Select("select * from sys_user where username = #{username} and deleted = 0 limit 1")
     SysUser selectByUsernameIgnoreTenant(@Param("username") String username);
 
+    /**
+     * 按"账号 + 账套编码"定位用户。
+     *
+     * <p>v1.5.0 把用户名唯一性从全局改成租户内之后，{@code username} 不再能唯一确定一个人，
+     * 登录必须允许带账套编码，否则同名账号会登进别人的账套。</p>
+     */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("""
+            select u.* from sys_user u
+            join sys_tenant t on t.id = u.tenant_id
+            where u.username = #{username} and t.code = #{tenantCode}
+              and u.deleted = 0 and t.deleted = 0
+            limit 1
+            """)
+    SysUser selectByUsernameAndTenantCode(@Param("username") String username,
+                                          @Param("tenantCode") String tenantCode);
+
     @InterceptorIgnore(tenantLine = "true")
     @Select("select count(1) from sys_user where username = #{username} and deleted = 0")
     long countByUsernameIgnoreTenant(@Param("username") String username);

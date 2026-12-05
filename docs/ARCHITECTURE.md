@@ -677,6 +677,22 @@ V11 要把 `uk_user_username`（全局唯一）改成 `(tenant_id, username)` �
 
 V1 的 `create unique index uk_user_username on sys_user (username)` 单租户时代没问题，多租户下是真 bug：第二个租户想用 `admin` 就建号失败。跨租户隔离测试把它抓了出来（`TenantIsolationTest`），V11 修正为 `(tenant_id, username)`，登录查询也按用户名取第一条即可，因为租户内已经唯一。
 
+> **v1.5.1 补注**：上面最后半句是错的。改成租户内唯一之后，"按用户名取第一条"在多账套里会随机命中，等于可能登进别人的账套。登录已改为支持 `tenantCode` 精确匹配，同名账号必须指定账套（见 ADR-024）。
+
+---
+
+#### ADR-024：超出 JS 安全范围的 Long 输出为字符串；登录必须能定位到账套
+
+**问题一：主键精度。** 主键用雪花算法，19 位（约 2.1e18）；浏览器 `Number.MAX_SAFE_INTEGER` 只有 9007199254740991（16 位）。按 JSON number 下发时，`JSON.parse` 会静默改写末位，前端拿错误的 id 去改/删必然落空；单据类接口更危险——`saveOrUpdate` 查不到就 insert，等于凭空复制一条单。
+
+**做法**：注册 Jackson 序列化器，`Long` 超过 ±2^53-1 才输出字符串，其余（分页 `total`、`expiresIn` 等）保持数字——全转字符串会破坏 `el-pagination` 这类要参与计算的字段。前端不做任何 `Number(id)` 转换，id 全程当不透明字符串回传。
+
+**问题二：登录定位。** 用户名改成租户内唯一后，`username` 不再能唯一确定一个人。登录接口新增可选 `tenantCode`：给了就按 `sys_user join sys_tenant` 精确匹配；没给则要求该用户名全局唯一，命中多个直接拒绝并提示补账套，**绝不"挑一条"**。错误提示与"账号或密码错误"保持一致，避免通过提示探测账号是否存在。
+
+**代价**：前端所有 id 字段从 number 变 string，旧前端配新后端会出现"编辑保存无效"，故要求前后端同版本升级（CHANGELOG 已注明）。
+
+**替代方案与否决理由**：改数据库主键为自增（避开 2^53）——需要改全表、丢分布式友好性，且历史数据迁移风险高；统一加 `@JsonSerialize(ToStringSerializer.class)` 到每个 id 字段——漏一个就复发，靠人记不如靠全局规则。
+
 ---
 
 ## 十一、工程规范

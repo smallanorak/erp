@@ -31,7 +31,6 @@ public class SecurityConfig {
 
     private static final String[] WHITE_LIST = {
             "/api/auth/login",
-            "/api/auth/captcha",
             "/api/public/**",
             "/doc.html",
             "/webjars/**",
