@@ -63,6 +63,13 @@ public class SalesController {
         return Result.ok(orderService.creditSnapshot(customerId, orderId));
     }
 
+    @Operation(summary = "最近成交价：该客户 / 该物料上一次卖出多少钱")
+    @GetMapping("/materials/{materialId}/last-deal")
+    public Result<SalesOrderService.LastDeal> lastDeal(@PathVariable Long materialId,
+                                                       @RequestParam(required = false) Long customerId) {
+        return Result.ok(orderService.lastDeal(materialId, customerId));
+    }
+
     @Operation(summary = "保存销售订单（草稿）")
     @PostMapping("/orders")
     @PreAuthorize("hasAuthority('sal:order')")

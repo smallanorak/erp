@@ -88,6 +88,14 @@ Two checks that exist because "the salesperson promised a price the boss never a
 
 The order dialog shows live credit usage (limit / used / this order / remaining), and a row turns red the moment its quoted price drops under the floor.
 
+## Boss-facing reports
+
+Three questions a small-business owner actually asks, answered by the product rather than by an afternoon in a spreadsheet:
+
+- **Inventory aging** - remaining stock is bucketed (0-30 / 31-60 / 61-90 / 90+ days) by FIFO-allocating inbound transactions. The inbound date comes from the purchase receipt's business date, so a back-dated receipt ages from that date, not from the day it was keyed in. Valued at current moving-average cost, which keeps the four buckets summing exactly to the stock value - the report can be reconciled against the ledger line by line.
+- **Monthly trend** - sales / cost / gross profit for the last N months, with empty months kept as zeros so a gap in activity does not look like a straight line.
+- **Last deal price** - the price this customer (or, for a new one, any customer) last paid, shown right under the unit price with a one-click apply. The customer name travels with it so nobody mistakes another account's price for this customer's history.
+
 ---
 
 ## How it compares
@@ -163,8 +171,8 @@ Every number in the UI has a stated algorithm — that matters more than a nice-
 ## Verification
 
 ```bash
-mvn test                                        # 36 JUnit cases
-python3 scripts/smoke_test.py                   # 20-step end-to-end over HTTP
+mvn test                                        # 40 JUnit cases
+python3 scripts/smoke_test.py                   # 23-step end-to-end over HTTP
 python3 scripts/verify_multi_unit.py            # 2 t in → 2000 kg, 0.5 t out → 1500 kg
 node scripts/verify_id_precision.mjs            # snowflake IDs survive JSON.parse
 python3 scripts/preview_server.py             # serve dist, proxy /api -> 8088

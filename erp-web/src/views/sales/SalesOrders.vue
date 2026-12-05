@@ -101,6 +101,10 @@
           <el-table-column label="单价" width="160">
             <template #default="{ row }">
               <el-input-number v-model="row.price" :min="0" :precision="4" :controls="false" style="width: 100%" />
+              <div v-if="lastDealText(row)" class="last-deal">
+                上次 {{ lastDealText(row) }}
+                <el-button link type="primary" size="small" @click="applyLastDeal(row)">套用</el-button>
+              </div>
               <div v-if="belowFloor(row)" class="floor-warn">
                 低于最低价 {{ floorInInputUnit(row) }}
               </div>
@@ -236,6 +240,37 @@ async function loadCredit() {
   } catch {
     credit.value = null
   }
+  // 换客户等于换了报价基准，明细行上的"上次成交"要跟着刷新
+  form.items?.forEach((row) => loadLastDeal(row))
+}
+
+/**
+ * 最近成交价：优先取这个客户的，没有历史才退回全局最近一次（接口已做兜底，
+ * 返回里带客户名，所以界面不会把别家的价误当成这个客户的历史价）。
+ */
+async function loadLastDeal(row) {
+  row._lastDeal = null
+  if (!row.materialId) return
+  try {
+    row._lastDeal = await salesApi.lastDeal(row.materialId, form.customerId || undefined)
+  } catch {
+    row._lastDeal = null
+  }
+}
+
+function lastDealText(row) {
+  const deal = row._lastDeal
+  if (!deal || deal.price == null) return ''
+  const rate = Number(row._rate || 1)
+  const price = (Number(deal.price) * rate).toFixed(2)
+  const unit = deal.unitName ? `/${deal.unitName}` : ''
+  return `${price} 元${unit} · ${deal.customerName || '-'} · ${deal.dealDate || ''}`
+}
+
+function applyLastDeal(row) {
+  const deal = row._lastDeal
+  if (!deal || deal.price == null) return
+  row.price = Number((Number(deal.price) * Number(row._rate || 1)).toFixed(4))
 }
 
 function floorPrice(row) {
@@ -327,6 +362,7 @@ function onMaterialChange(row, materialId) {
   if (!row.price) {
     row.price = Number(material.salePrice || 0)
   }
+  loadLastDeal(row)
 }
 
 function openCreate() {
@@ -485,5 +521,11 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.3;
   color: #f56c6c;
+}
+.last-deal {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #9ca3af;
 }
 </style>

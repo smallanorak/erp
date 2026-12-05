@@ -25,7 +25,10 @@ import com.liteerp.sales.entity.SalShipment;
 import com.liteerp.sales.mapper.SalOrderItemMapper;
 import com.liteerp.sales.mapper.SalOrderMapper;
 import com.liteerp.sales.mapper.SalShipmentMapper;
+import com.liteerp.common.context.TenantContext;
+import com.liteerp.common.util.SqlMaps;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -38,6 +41,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -51,6 +55,7 @@ public class SalesOrderService {
     private final MdMaterialMapper materialMapper;
     private final FinArApMapper arApMapper;
     private final DocNoGenerator docNoGenerator;
+    private final JdbcTemplate jdbcTemplate;
 
     /** 客户信用快照：额度、已占用（未结应收）、可用余额。订单页拿它给销售员看。 */
     public record CreditSnapshot(Long customerId, String customerName, BigDecimal creditLimit,
@@ -87,6 +92,61 @@ public class SalesOrderService {
             sum = sum.add(nvl(row.getBalance()));
         }
         return sum;
+    }
+
+    /** 上一次成交：销售员报价时最常问的一句"上回卖他多少钱"。 */
+    public record LastDeal(String materialName, String customerName, BigDecimal price,
+                           String unitName, BigDecimal qty, LocalDate dealDate, String docNo) {
+    }
+
+    /**
+     * 最近成交价：取该物料最近一张已确认出库单的单价。
+     *
+     * <p>传了 customerId 就先找这个客户的，找不到再退回全客户最近一次——销售员真正的意图是
+     * "这个客户上次多少钱"，但新客户没有历史，退回全局价也比空着强，前端会把客户名一起显示出来，
+     * 谁家的价一目了然，不会被误当成"这个客户的历史价"。</p>
+     *
+     * <p>单价是主单位口径（出库明细落库时已折算），前端要按录入口径显示时自行乘回换算率。</p>
+     */
+    public LastDeal lastDeal(Long materialId, Long customerId) {
+        if (customerId != null) {
+            LastDeal own = queryLastDeal(materialId, customerId);
+            if (own != null) {
+                return own;
+            }
+        }
+        return queryLastDeal(materialId, null);
+    }
+
+    private LastDeal queryLastDeal(Long materialId, Long customerId) {
+        StringBuilder sql = new StringBuilder("""
+                select s.doc_no, s.customer_name, s.shipment_date,
+                       i.material_name, i.unit_name, i.price, i.qty
+                from sal_shipment_item i
+                join sal_shipment s on s.id = i.shipment_id and s.tenant_id = i.tenant_id and s.deleted = 0
+                where i.tenant_id = ? and i.material_id = ? and i.deleted = 0
+                  and s.status = 'CONFIRMED'
+                """);
+        List<Object> args = new java.util.ArrayList<>();
+        args.add(TenantContext.getTenantId());
+        args.add(materialId);
+        if (customerId != null) {
+            sql.append(" and s.customer_id = ? ");
+            args.add(customerId);
+        }
+        sql.append(" order by s.shipment_date desc, s.id desc limit 1 ");
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), args.toArray());
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> row = SqlMaps.row(rows.get(0));
+        Object date = row.get("shipmentDate");
+        return new LastDeal((String) row.get("materialName"), (String) row.get("customerName"),
+                row.get("price") == null ? null : new BigDecimal(row.get("price").toString()),
+                (String) row.get("unitName"),
+                row.get("qty") == null ? null : new BigDecimal(row.get("qty").toString()),
+                date == null ? null : LocalDate.parse(date.toString().substring(0, 10)),
+                (String) row.get("docNo"));
     }
 
     private static BigDecimal nvl(BigDecimal v) {
