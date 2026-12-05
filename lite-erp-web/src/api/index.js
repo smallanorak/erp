@@ -250,5 +250,8 @@ export const systemApi = {
     request.put(`/system/roles/${id}/permissions`, permissionIds),
   // 备份是整库数据，响应体是二进制包，必须走 blob
   backup: () => request.get('/system/backup', { responseType: 'blob', timeout: 600000 }),
-  backupLatest: () => request.get('/system/backup/latest')
+  backupLatest: () => request.get('/system/backup/latest'),
+  // 首启向导的样例数据：3 客户 5 物料 2 单据，重复调用不会灌出第二套
+  sampleStatus: () => request.get('/system/sample/status'),
+  sampleImport: () => request.post('/system/sample/import')
 }

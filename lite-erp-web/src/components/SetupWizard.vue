@@ -13,6 +13,14 @@
       <el-step title="导期初" description="账从哪天算" />
     </el-steps>
 
+    <div class="sample-box">
+      <div class="sample-text">
+        <strong>先看效果？导入一套样例数据</strong>
+        <span>3 个客户、5 个物料、2 张单据（1 采购入库 + 1 销售出库），报表和库存立刻有数，不合适可以删。</span>
+      </div>
+      <el-button :loading="importing" @click="importSample">导入样例</el-button>
+    </div>
+
     <div v-if="step === 0">
       <p class="hint">先建一个发货仓。以后可以再加分仓，调拨、批次都按仓管理。</p>
       <el-form label-width="90px">
@@ -83,12 +91,13 @@
 
 <script setup>
 import { reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { materialApi, warehouseApi } from '../api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { materialApi, systemApi, warehouseApi } from '../api'
 
 const visible = ref(false)
 const step = ref(0)
 const saving = ref(false)
+const importing = ref(false)
 
 const warehouse = reactive({ code: '', name: '主仓' })
 const materials = ref([{ name: '', unitName: '个', purchasePrice: 0, salePrice: 0 }])
@@ -165,6 +174,27 @@ function go(path) {
   window.location.hash = '#' + path
 }
 
+/** 向导只在空账套里出现，这里再确认一次是"我现在就要有数"，不是手滑点错 */
+async function importSample() {
+  try {
+    await ElMessageBox.confirm(
+      '会写入 3 个客户、5 个物料，以及 1 张采购入库单和 1 张销售出库单（都已确认，库存与应收应付同步生成）。',
+      '导入样例数据',
+      { confirmButtonText: '导入', cancelButtonText: '取消', type: 'info' }
+    )
+  } catch {
+    return
+  }
+  importing.value = true
+  try {
+    await systemApi.sampleImport()
+    ElMessage.success('样例数据已就绪，去「经营看板」看看')
+    go('/dashboard')
+  } finally {
+    importing.value = false
+  }
+}
+
 function skip() {
   finish()
 }
@@ -178,6 +208,31 @@ defineExpose({ maybeShow })
 </script>
 
 <style scoped>
+.sample-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  background: #f5f9ff;
+  border: 1px solid #d9ecff;
+  border-radius: 8px;
+}
+.sample-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sample-text strong {
+  font-size: 13px;
+  color: #303133;
+}
+.sample-text span {
+  font-size: 12px;
+  color: #9ca3af;
+  line-height: 1.5;
+}
 .hint {
   color: #6b7280;
   font-size: 13px;

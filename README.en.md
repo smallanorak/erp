@@ -52,11 +52,16 @@ cd lite-erp-web && npm install && npm run dev
 
 Open http://localhost:5173 and sign in with `admin / admin123`. API docs: http://localhost:8080/doc.html
 
-To initialize business data (repeatable):
+For business data, pick one:
+
+1. **First-run wizard**: on an empty account book, click **Import sample data** — 3 customers, 5 materials, 2 documents (one purchase receipt, one shipment, both confirmed)
+2. **Command line** (same dataset, scriptable):
 
 ```bash
 BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
 ```
+
+The sample includes one batch expiring in 30 days and two materials with a floor price, so expiry alerts and price guards have something to show.
 
 Production shape:
 
