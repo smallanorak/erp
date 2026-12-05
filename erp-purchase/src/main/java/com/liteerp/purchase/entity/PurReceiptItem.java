@@ -20,6 +20,9 @@ public class PurReceiptItem extends BaseEntity {
     private String materialName;
     private String unitName;
 
+    /** 批次号：物料启用批次管理时由录入人指定 */
+    private String batchNo;
+
     private BigDecimal qty;
     private BigDecimal price;
     private BigDecimal amount;

@@ -12,6 +12,7 @@ import com.liteerp.framework.excel.ExcelUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -56,6 +57,7 @@ public abstract class AbstractMasterDataController<T extends CodedEntity,
 
     @Operation(summary = "新增或修改")
     @PostMapping
+    @PreAuthorize("hasAuthority('md:edit')")
     @AuditLog(module = "主数据", action = "保存")
     public Result<Long> save(@Valid @RequestBody T entity) {
         return Result.ok(service().saveData(entity));
@@ -63,6 +65,7 @@ public abstract class AbstractMasterDataController<T extends CodedEntity,
 
     @Operation(summary = "删除")
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('md:edit')")
     @AuditLog(module = "主数据", action = "删除")
     public Result<Void> delete(@PathVariable Long id) {
         service().deleteData(id);
@@ -71,6 +74,7 @@ public abstract class AbstractMasterDataController<T extends CodedEntity,
 
     @Operation(summary = "Excel 批量导入（全量校验通过才写入）")
     @PostMapping("/import")
+    @PreAuthorize("hasAuthority('md:edit')")
     @AuditLog(module = "主数据", action = "Excel导入")
     public Result<ImportResult> importExcel(@RequestParam("file") MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) {

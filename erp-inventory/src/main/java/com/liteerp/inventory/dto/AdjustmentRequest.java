@@ -39,6 +39,9 @@ public class AdjustmentRequest {
         /** 盘盈入账单价；盘亏忽略，过账时按当前平均成本结转 */
         private BigDecimal price;
 
+        /** 批次号：启用批次管理时必填 */
+        private String batchNo;
+
         private String remark;
     }
 }

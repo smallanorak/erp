@@ -48,6 +48,9 @@ public class MdMaterial extends BaseEntity implements CodedEntity {
     @Schema(description = "安全库存")
     private BigDecimal safetyStock;
 
+    @Schema(description = "是否启用批次管理 1 启用 / 0 不启用；启用后入出库必须带批次号")
+    private Integer batchManaged;
+
     @Schema(description = "1 启用 / 0 停用")
     private Integer status;
 

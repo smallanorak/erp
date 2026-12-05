@@ -279,15 +279,75 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 ---
 
+### ADR-013：权限码随 JWT 下发，改授权需重新登录
+
+**背景**：v1.2.0 之前只有 `ADMIN` 一个角色，`@PreAuthorize("hasRole('ADMIN')")` 硬编码在控制器上。这等于告诉用户"要么全权、要么别用"，实际业务里仓管不该能核销、采购不该能看应收。
+
+**决策：登录时把权限码算好塞进 JWT 的 `perms` claim，每个请求由 `JwtAuthFilter` 解析成 authorities，不在请求链路查库。**
+
+代价是明确的：管理员改了某个角色的授权，当事人必须退出重登才生效。这个代价换来的是一次请求零额外查询，以及过滤器逻辑不必再依赖数据库可用性。中小企业一个账套就几个人，授权不是高频操作，划算。但这不是"无代价"，所以：
+
+- 角色权限页在保存成功后直接提示"相关人员需重新登录生效"；
+- 升级说明里明确写"所有人都需要重新登录一次"；
+- 老 token 里没有 `perms`，升级后调用写接口会 403——这是预期行为，不是 bug。
+
+**超级管理员绕开角色关联**：`sys_user.is_admin = 1` 的用户登录时直接注入全量权限码。否则一旦有人把 ADMIN 角色的授权改坏（或误删 `sys_role_permission` 记录），就再没人能进系统把权限修回来。这是"配置系统必须留一个后门"的现实考虑。
+
+**查询接口不设权限码**：只有写操作受 `@PreAuthorize` 控制，列表、详情、报表登录即可看。理由是中小企业里"看得到"和"改得了"是两件事，给查询也上权限码只会让配置成本翻倍而收益很低。真需要隔离数据行，那是租户或数据权限的范畴，不是权限码能解决的。
+
+**踩到的坑（值得记）**：验证 403 时一开始用 `POST /api/fin/settlements` 配空 body，结果返回 `400 请至少勾选一笔待核销单据`，看起来像"权限没生效"。实际是 **`@Valid` 参数校验发生在 `@PreAuthorize` 之前**——Spring MVC 的参数解析与校验在方法调用前完成，而方法安全的 AOP 拦截发生在方法被调用时。验证权限必须用无 body 的接口（例如 `DELETE /api/md/materials/{id}`），否则永远先撞上参数校验。
+
+---
+
+### ADR-014：批次不建余额表，余量由流水聚合
+
+**背景**：需要回答"这批货还剩多少""这张出库单扣的是哪一批"。常规做法是建一张 `inv_batch_stock` 余额表，入库加、出库减。
+
+**决策：不建批次余额表。批次余量 = `inv_txn` 按 (仓库, 物料, 批次号) 聚合。**
+
+双写是这类系统最常见的账实不符来源：批次余额表和 `inv_stock` 是两份独立维护的余额，任何一次异常中断、任何一个人工修数，都可能让它们分开，接着就是无止境的核对工单。而库存只有一个真相（`inv_stock`），批次只是流水的**一个维度**——既然是维度，就该从流水里算，而不是再记一遍。
+
+聚合查询靠两个索引撑住：`idx_txn_batch (tenant_id, material_id, batch_no)` 与 `idx_txn_batch_wh (tenant_id, warehouse_id, material_id, batch_no)`。中小企业单账套流水几十万行量级完全够用；真到千万级再上物化表，那时也已经知道该按什么维度物化了。
+
+**只做追溯，不做批次计价。** 成本口径仍是物料的移动加权平均，批次不参与成本计算。批次级个别计价是另一个量级的功能，且有明确会计前提（先进先出？指定批次？），混进追溯能力里悄悄生效只会让账更难解释。
+
+**校验分两层，出库多一层**：
+
+- 入库：物料 `batch_managed = 1` 却没给批次号 → `PARAM_ERROR`；
+- 出库：先过总库存校验，再单独核对该批次余量 → 不足抛 `2001`，提示语写"批次【X】在【Y】余量 Z，不足 N"。**总库存够不代表这一批够**，这两件事必须分开说，否则仓管会拿着"库存还有 200"去解释为什么发不出这 5 件。
+
+**红冲按原批次回补**：入库红冲扣原批次、出库红冲冲回原批次。不做这一步，批次管理的物料红冲会因为"出库无批次号"直接失败，或者把货退回到一个凭空出现的空批次上。
+
+**踩到的坑（值得记）**：`V7__add_batch_reserved.sql` 与 `V7__add_batch_tracking.sql` 版本号撞车，Flyway 启动直接拒绝（`Found more than one migration with version 7`）。更阴的是：源码里删掉旧脚本后仍然报同样的错——`erp-server/target/classes` 里残留着上一次编译的旧脚本，被打进了 jar。必须对 `erp-server` 执行 `clean install` 才真正清掉。
+
+---
+
+### ADR-015：期初往来账只允许批量导入，不开手工建账入口
+
+**背景**：PRD 6.3 写过一条红线——"台账只能由业务单据产生，不允许手工凭空建账"。这条红线保住了账的可靠性，但也挡住了新用户：账套刚建、库存刚盘点完，历史上一百多笔没收的货款进不来，系统就只能从零开始记账，等于逼用户两套账并行。
+
+**决策：开一个受控的口子——期初导入，但不做手工建账。**
+
+- 只提供 Excel 批量导入（`POST /api/fin/arap/opening-import`），不提供"新建一笔应收"的接口和按钮
+- 导入的台账 `source_type = 'OPENING'`，与业务单据产生的账在数据层就能区分
+- 全量校验、任一行出错整批拒绝并返回行号，跟主数据导入同一套口径
+- 整次导入本身写审计日志，回答"谁在什么时候导入了哪些期初"
+
+**为什么不做手工建账**：一旦有"新建一笔应收"的按钮，这条红线就从结构约束降级成口头约定，实际使用中必然演变成随手调整余额的工具。批量导入的摩擦恰到好处——它足够让人认真准备数据，又不至于让人一笔一笔试。
+
+**账龄**按 `fin_ar_ap.due_date` 计算（该列 V1 就有，此前没有用起来），业务单据按账期自动生成到期日，期初导入的到期日由 Excel 指定。四档 30/60/90/90+，不做可配置区间——真要做账龄分析的用户有自己的报表工具。
+
+---
+
 ## 四、数据模型
 
-### 4.1 分域表清单（26 张）
+### 4.1 分域表清单（28 张）
 
 | 域 | 表 | 说明 |
 | --- | --- | --- |
-| 系统 | `sys_tenant` `sys_user` `sys_role` `sys_user_role` `sys_seq` `sys_audit_log` | 账号全局唯一（登录不区分租户） |
-| 主数据 | `md_material` `md_customer` `md_supplier` `md_warehouse` `md_unit` | `(tenant_id, code)` 唯一 |
-| 库存 | `inv_stock` `inv_txn` `inv_adjustment` `inv_adjustment_item` | `(tenant_id, warehouse_id, material_id)` 唯一；调整单台账 → 明细 |
+| 系统 | `sys_tenant` `sys_user` `sys_role` `sys_user_role` `sys_permission` `sys_role_permission` `sys_seq` `sys_audit_log` | 账号全局唯一（登录不区分租户）；`sys_permission` 存权限码字典，`sys_role_permission` 存角色授权 |
+| 主数据 | `md_material` `md_customer` `md_supplier` `md_warehouse` `md_unit` | `(tenant_id, code)` 唯一；`md_material.batch_managed` 控制是否启用批次 |
+| 库存 | `inv_stock` `inv_txn` `inv_adjustment` `inv_adjustment_item` | `(tenant_id, warehouse_id, material_id)` 唯一；调整单台账 → 明细；批次号落在流水与各明细表 |
 | 往来 | `fin_ar_ap` `fin_settlement` `fin_settlement_item` | 台账 → 核销明细 |
 | 采购 | `pur_order` `pur_order_item` `pur_receipt` `pur_receipt_item` | 订单行记 `received_qty` 防超收 |
 | 销售 | `sal_order` `sal_order_item` `sal_shipment` `sal_shipment_item` | 订单行记 `shipped_qty` 防超发 |
@@ -468,9 +528,16 @@ POST /api/inv/adjustments/{id}/reverse   # 仅 CONFIRMED → REVERSED，反向�
 | GET | `/api/md/{...}/import-template` | 下载导入模板（.xlsx） |
 | POST | `/api/inv/stocks/import` `GET .../import-template` | 期初建账导入 / 模板 |
 | GET | `/api/fin/arap` `.../arap/summary` `.../arap/open` | 往来账 |
+| GET | `/api/fin/arap/aging?type=AR\|AP` | 账龄分析（30/60/90/90+ 四档） |
+| POST/GET | `/api/fin/arap/opening-import` `.../opening-template?type=AR\|AP` | 期初应收应付导入 / 模板（`fin:opening`） |
+| GET | `/api/system/audit` | 审计日志分页（`sys:audit`） |
 | POST | `/api/fin/settlements` | 收付款核销 |
 | POST | `/api/fin/settlements/{id}/reverse?reason=` | 反核销（撤销核销，回退往来账余额） |
-| GET/POST | `/api/system/users` | 用户管理（ADMIN） |
+| GET | `/api/inv/batches?materialId=&warehouseId=&keyword=` | 批次余量清单（流水聚合，仅返回余量≠0） |
+| GET | `/api/system/users` `POST /api/system/users` | 用户管理（`sys:user`） |
+| GET | `/api/system/roles` | 角色列表（`sys:role`） |
+| GET | `/api/system/roles/permissions` | 权限码字典 |
+| GET/PUT | `/api/system/roles/{id}/permissions` | 读 / 覆盖式保存角色授权 |
 
 完整接口文档：启动后访问 `/doc.html`（Knife4j）。
 
@@ -481,7 +548,7 @@ POST /api/inv/adjustments/{id}/reverse   # 仅 CONFIRMED → REVERSED，反向�
 | 层面 | 措施 |
 | --- | --- |
 | 认证 | JWT（HS384），12 小时有效期，密钥从配置读取，长度不足自动补足 32 字节 |
-| 授权 | 接口级 `@PreAuthorize`，角色写入 token claim |
+| 授权 | 接口级 `@PreAuthorize`，权限码随 JWT 下发（claim `perms`），`JwtAuthFilter` 展开成 authorities |
 | 传输 | 生产强制 HTTPS（Nginx 终结 TLS） |
 | 密码 | BCrypt，初始化密码可通过 `LITEERP_ADMIN_PASSWORD` 环境变量覆盖 |
 | 租户 | SQL 层拦截，`TenantContext` 请求结束清理 |
@@ -491,6 +558,8 @@ POST /api/inv/adjustments/{id}/reverse   # 仅 CONFIRMED → REVERSED，反向�
 | 日志 | 不打印密码、token、`AppSecret` |
 
 **已知风险**：JWT 无服务端黑名单，登出靠前端丢弃 token。缓解：短有效期 + 后续引入 Redis 黑名单（可选组件）。
+
+**权限码的两个已知限制**：改授权后当事人需重新登录才生效；老 token 里没有 `perms` claim，升级后调用写接口一律 403。详见 ADR-013。
 
 ---
 
@@ -572,7 +641,10 @@ erp-plugin-api
 | --- | --- | --- |
 | 无总账/凭证 | 不满足需要出财务报表的客户 | 提供导出接口对接专业财务软件 |
 | 红冲不生成红字单据 | 原单冻结，重做业务需新开单 | 设计如此（ADR-009），符合审计直觉 |
-| 无批次/序列号 | 不适用食品、医药、电子元器件追溯 | 按需做成可选插件 |
+| 序列号只有批次粒度 | 逐件（单台/单件）追溯做不到，只能追到批 | 真需要时在批次之上加 `serial_no`，同一套聚合口径 |
+| 批次不做计价 | 无法回答"这一批的成本是多少" | 设计如此（ADR-014），成本仍是移动加权平均 |
+| 改权限需重登 | 管理员改完授权，当事人不退出不生效 | 设计如此（ADR-013），页面已提示 |
+| 打印只有两种单据 | 采购入库单、销售出库单；订单、调整单未做模板 | 按需补 `PrintDoc.vue` 的 loader 分支 |
 | 导入只收 .xlsx | 不支持 .xls / CSV，单文件上限 5000 行 | 按需扩展 `ExcelUtils.read` 入参 |
 | 期初建账不可二次导入 | 已有库存的仓库×物料被拒绝 | 走"库存调整单"（v1.2.0 已提供） |
 | JWT 无黑名单 | 登出后 token 在有效期内仍可用 | 可选 Redis 模块 |
@@ -590,7 +662,7 @@ mvn clean install -DskipTests
 # 启动（H2）
 java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
-# 端到端验证（50 项断言，可重复执行）
+# 端到端验证（72 项断言，可重复执行）
 pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 # 前端

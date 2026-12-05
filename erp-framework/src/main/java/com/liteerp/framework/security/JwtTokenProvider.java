@@ -42,6 +42,7 @@ public class JwtTokenProvider {
                 .claim("username", user.getUsername())
                 .claim("realName", user.getRealName())
                 .claim("roles", user.getRoles())
+                .claim("perms", user.getPermissions())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(ttl)))
                 .signWith(key)
@@ -59,6 +60,7 @@ public class JwtTokenProvider {
         user.setUsername(claims.get("username", String.class));
         user.setRealName(claims.get("realName", String.class));
         user.setRoles((List<String>) claims.get("roles", List.class));
+        user.setPermissions((List<String>) claims.get("perms", List.class));
         return user;
     }
 

@@ -15,7 +15,7 @@
       </el-select>
       <el-button @click="reload">查询</el-button>
       <div class="spacer"></div>
-      <el-button type="primary" @click="openCreate">
+      <el-button v-if="can('inv:adjust')" type="primary" @click="openCreate">
         <el-icon><Plus /></el-icon>新建调整单
       </el-button>
     </div>
@@ -51,9 +51,9 @@
         </el-table-column>
         <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="doConfirm(row)">确认过账</el-button>
-            <el-button v-if="row.status === 'DRAFT'" link type="danger" @click="doCancel(row)">作废</el-button>
-            <el-button v-if="row.status === 'CONFIRMED'" link type="warning" @click="doReverse(row)">红冲</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('inv:adjust')" link type="primary" @click="doConfirm(row)">确认过账</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('inv:adjust')" link type="danger" @click="doCancel(row)">作废</el-button>
+            <el-button v-if="row.status === 'CONFIRMED' && can('inv:adjust')" link type="warning" @click="doReverse(row)">红冲</el-button>
             <el-button link type="info" @click="openDetail(row)">明细</el-button>
           </template>
         </el-table-column>
@@ -170,6 +170,10 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adjustmentApi, materialApi, warehouseApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const rows = ref([])
 const total = ref(0)

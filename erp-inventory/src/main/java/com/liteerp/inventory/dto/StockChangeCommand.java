@@ -24,4 +24,11 @@ public class StockChangeCommand {
     private String refType;
     private Long refId;
     private String remark;
+
+    /**
+     * 批次号。物料启用批次管理时必填：
+     * 入库决定这批货归到哪个批次，出库必须指明从哪个批次扣——
+     * 不指明就没法追溯，那批次管理就成了一句空话。
+     */
+    private String batchNo;
 }

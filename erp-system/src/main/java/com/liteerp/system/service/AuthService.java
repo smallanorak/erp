@@ -32,6 +32,7 @@ public class AuthService {
     private final SysTenantMapper tenantMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
+    private final PermissionService permissionService;
 
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
@@ -55,19 +56,22 @@ public class AuthService {
         // 角色查询走租户插件，必须先建立上下文
         TenantContext.set(tenantId, user.getId(), user.getUsername());
         List<String> roles;
+        List<String> permissions;
+        boolean admin = user.getIsAdmin() != null && user.getIsAdmin() == 1;
         try {
             roles = userMapper.selectRoleCodes(user.getId());
+            permissions = permissionService.codesOf(tenantId, user.getId(), admin);
         } finally {
             TenantContext.clear();
         }
 
         LoginUser loginUser = new LoginUser(user.getId(), tenantId, tenant.getCode(),
-                user.getUsername(), user.getRealName(), roles);
+                user.getUsername(), user.getRealName(), roles, permissions);
         String token = tokenProvider.create(loginUser);
 
         LoginResponse.UserInfo info = new LoginResponse.UserInfo(user.getId(), user.getUsername(),
                 user.getRealName(), tenantId, tenant.getCode(), tenant.getName(),
-                user.getIsAdmin() != null && user.getIsAdmin() == 1, roles);
+                admin, roles, permissions);
         return new LoginResponse(token, tokenProvider.ttlSeconds(), info);
     }
 
@@ -79,6 +83,7 @@ public class AuthService {
         return new LoginResponse.UserInfo(loginUser.getUserId(), loginUser.getUsername(),
                 loginUser.getRealName(), loginUser.getTenantId(),
                 tenant == null ? loginUser.getTenantCode() : tenant.getCode(),
-                tenant == null ? "" : tenant.getName(), admin, loginUser.getRoles());
+                tenant == null ? "" : tenant.getName(), admin, loginUser.getRoles(),
+                loginUser.getPermissions());
     }
 }

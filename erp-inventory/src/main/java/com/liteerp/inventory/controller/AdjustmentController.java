@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,6 +41,7 @@ public class AdjustmentController {
 
     @Operation(summary = "新建调整单（盘盈/盘亏）")
     @PostMapping
+    @PreAuthorize("hasAuthority('inv:adjust')")
     @AuditLog(module = "库存", action = "新建库存调整单")
     public Result<Long> create(@Valid @RequestBody AdjustmentRequest request) {
         return Result.ok(adjustmentService.create(request));
@@ -47,6 +49,7 @@ public class AdjustmentController {
 
     @Operation(summary = "确认过账（联动库存与成本）")
     @PostMapping("/{id}/confirm")
+    @PreAuthorize("hasAuthority('inv:adjust')")
     @AuditLog(module = "库存", action = "库存调整过账")
     public Result<Void> confirm(@PathVariable Long id) {
         adjustmentService.confirm(id);
@@ -55,6 +58,7 @@ public class AdjustmentController {
 
     @Operation(summary = "作废（仅草稿）")
     @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAuthority('inv:adjust')")
     @AuditLog(module = "库存", action = "作废库存调整单")
     public Result<Void> cancel(@PathVariable Long id) {
         adjustmentService.cancel(id);
@@ -63,6 +67,7 @@ public class AdjustmentController {
 
     @Operation(summary = "红冲已过账的调整单")
     @PostMapping("/{id}/reverse")
+    @PreAuthorize("hasAuthority('inv:adjust')")
     @AuditLog(module = "库存", action = "红冲库存调整单")
     public Result<Void> reverse(@PathVariable Long id,
                                 @RequestParam(required = false) String reason) {

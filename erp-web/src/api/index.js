@@ -6,6 +6,14 @@ export const authApi = {
   me: () => request.get('/auth/me')
 }
 
+// ---------- 角色与权限 ----------
+export const roleApi = {
+  list: () => request.get('/system/roles'),
+  permissions: () => request.get('/system/roles/permissions'),
+  rolePermissions: (id) => request.get(`/system/roles/${id}/permissions`),
+  savePermissions: (id, permissionIds) => request.put(`/system/roles/${id}/permissions`, permissionIds)
+}
+
 // ---------- 通用主数据 ----------
 function masterData(resource) {
   return {
@@ -75,6 +83,7 @@ export const salesApi = {
 // ---------- 库存 ----------
 export const inventoryApi = {
   stocks: (params) => request.get('/inv/stocks', { params }),
+  batches: (params) => request.get('/inv/batches', { params }),
   warning: () => request.get('/inv/stocks/warning'),
   txns: (params) => request.get('/inv/txns', { params }),
   summary: () => request.get('/inv/summary'),
@@ -86,12 +95,16 @@ export const inventoryApi = {
 export const financeApi = {
   arap: (params) => request.get('/fin/arap', { params }),
   summary: (type) => request.get('/fin/arap/summary', { params: { type } }),
+  aging: (type) => request.get('/fin/arap/aging', { params: { type } }),
   open: (partnerId, type) => request.get('/fin/arap/open', { params: { partnerId, type } }),
   settle: (data) => request.post('/fin/settlements', data),
   settlements: (params) => request.get('/fin/settlements', { params }),
   settlementItems: (id) => request.get(`/fin/settlements/${id}/items`),
   reverseSettlement: (id, reason) =>
-    request.post(`/fin/settlements/${id}/reverse`, null, { params: { reason } })
+    request.post(`/fin/settlements/${id}/reverse`, null, { params: { reason } }),
+  openingImport: (type, file) => uploadFile(`/fin/arap/opening-import?type=${type}`, file),
+  openingTemplate: (type) =>
+    request.get('/fin/arap/opening-template', { params: { type }, responseType: 'blob' })
 }
 
 // ---------- 库存调整 ----------
@@ -112,5 +125,9 @@ export const systemApi = {
   deleteUser: (id) => request.delete(`/system/users/${id}`),
   resetPassword: (id, password) =>
     request.post(`/system/users/${id}/reset-password`, null, { params: { password } }),
-  roles: () => request.get('/system/roles')
+  roles: () => request.get('/system/roles'),
+  allPermissions: () => request.get('/system/roles/permissions'),
+  rolePermissions: (id) => request.get(`/system/roles/${id}/permissions`),
+  saveRolePermissions: (id, permissionIds) =>
+    request.put(`/system/roles/${id}/permissions`, permissionIds)
 }

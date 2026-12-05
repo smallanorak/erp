@@ -422,6 +422,160 @@ try {
 }
 Assert-True $dupAdjRev "重复红冲调整单被拦截"
 
+Write-Host "`n=== 15. 权限码模型 ===" -ForegroundColor Cyan
+
+$permCount = $login.user.permissions.Count
+Assert-True ($permCount -ge 22) "管理员登录即带全量权限码（$permCount 项）"
+Assert-True ($login.user.permissions -contains 'sys:role') "权限码含 sys:role"
+
+$roles = Invoke-Api -Method Get -Path "/api/system/roles" -Token $token
+Assert-True ($roles.Count -ge 5) "内置角色 $($roles.Count) 个"
+
+$adminRole = $roles | Where-Object { $_.code -eq "ADMIN" }
+$adminPerms = Invoke-Api -Method Get -Path "/api/system/roles/$($adminRole.id)/permissions" -Token $token
+Assert-True ($adminPerms.Count -ge 22) "ADMIN 角色已授予 $($adminPerms.Count) 项权限"
+
+# 授权是覆盖式保存，重复提交同一份必须幂等，不能撞唯一索引
+Invoke-Api -Method Put -Path "/api/system/roles/$($adminRole.id)/permissions" -Body @($adminPerms) -Token $token | Out-Null
+$adminPerms2 = Invoke-Api -Method Get -Path "/api/system/roles/$($adminRole.id)/permissions" -Token $token
+Assert-True ($adminPerms2.Count -eq $adminPerms.Count) "重复保存授权后数量不变（$($adminPerms2.Count)）"
+
+# 受限账号：只挂仓管角色，不该能碰核销
+$whRole = $roles | Where-Object { $_.code -eq "WAREHOUSE" }
+$limitedUser = "smoke_wh"
+$limitedPwd = "Smoke@12345"
+try {
+    Invoke-Api -Method Post -Path "/api/system/users" -Token $token -Body @{
+        username = $limitedUser; password = $limitedPwd; realName = "冒烟仓管"
+        status = 1; roleIds = @($whRole.id)
+    } | Out-Null
+} catch {
+    # 重复执行时账号已存在（账号唯一），忽略即可
+}
+$whLogin = Invoke-Api -Method Post -Path "/api/auth/login" -Body @{ username = $limitedUser; password = $limitedPwd }
+$whToken = $whLogin.token
+Assert-True ($whLogin.user.permissions -contains 'inv:adjust') "仓管账号拿到角色授权的 inv:adjust"
+Assert-True ($whLogin.user.permissions -notcontains 'md:edit') "仓管账号没有 md:edit"
+
+# 注意：@Valid 参数校验发生在 @PreAuthorize 之前，所以要用无 body 的受限接口验证 403，
+# 否则会被参数校验以 400 抢先拒绝，看起来像"权限没生效"。
+$forbidden = $false
+try {
+    Invoke-Api -Method Delete -Path "/api/md/materials/999999" -Token $whToken | Out-Null
+} catch {
+    $forbidden = $_.Exception.Message -match "403|拒绝|权限|Forbidden"
+}
+Assert-True $forbidden "缺 md:edit 的账号删除物料被拒（403）"
+
+Write-Host "`n=== 16. 批次追踪 ===" -ForegroundColor Cyan
+
+$m3b = $materials | Where-Object { $_.code -eq "M-1003" }
+$batchNo = "SMK-" + (Get-Date -Format "MMddHHmmss")
+$m3b.batchManaged = 1
+Invoke-Api -Method Post -Path "/api/md/materials" -Token $token -Body $m3b | Out-Null
+$m3bCheck = (Invoke-Api -Method Get -Path "/api/md/materials/list" -Token $token) | Where-Object { $_.code -eq "M-1003" }
+Assert-True ($m3bCheck.batchManaged -eq 1) "物料 M-1003 已启用批次管理"
+
+$batchBase = Get-StockOf -Code "M-1003" -Token $token
+
+$poBatchId = Invoke-Api -Method Post -Path "/api/pur/orders" -Token $token -Body @{
+    supplierId = $supplier.id; warehouseId = $warehouse.id; remark = "冒烟-批次"
+    items = @(@{ materialId = $m3b.id; qty = 10; price = 6.20 })
+}
+Invoke-Api -Method Post -Path "/api/pur/orders/$poBatchId/confirm" -Token $token | Out-Null
+$poBatchItem = (Invoke-Api -Method Get -Path "/api/pur/orders/$poBatchId" -Token $token).items[0]
+
+# 不带批次：能存草稿，确认入库必须被拦
+$noBatchReceipt = Invoke-Api -Method Post -Path "/api/pur/receipts" -Token $token -Body @{
+    orderId = $poBatchId; warehouseId = $warehouse.id
+    items = @(@{ orderItemId = $poBatchItem.id; materialId = $m3b.id; qty = 3; price = 6.20 })
+}
+$noBatchBlocked = $false
+try {
+    Invoke-Api -Method Post -Path "/api/pur/receipts/$noBatchReceipt/confirm" -Token $token | Out-Null
+} catch {
+    $noBatchBlocked = $_.Exception.Message -match "批次"
+}
+Assert-True $noBatchBlocked "启用批次管理的物料，不带批次号入库被拦"
+
+$okReceipt = Invoke-Api -Method Post -Path "/api/pur/receipts" -Token $token -Body @{
+    orderId = $poBatchId; warehouseId = $warehouse.id
+    items = @(@{ orderItemId = $poBatchItem.id; materialId = $m3b.id; qty = 3; price = 6.20; batchNo = $batchNo })
+}
+Invoke-Api -Method Post -Path "/api/pur/receipts/$okReceipt/confirm" -Token $token | Out-Null
+Assert-True ((Get-StockOf -Code "M-1003" -Token $token).qty -eq ($batchBase.qty + 3)) "带批次入库后库存 +3"
+
+$batchRow = (Invoke-Api -Method Get -Path "/api/inv/batches?keyword=$batchNo" -Token $token) |
+            Where-Object { $_.batchNo -eq $batchNo }
+Assert-True ($batchRow -and [decimal]$batchRow.qty -eq 3) "批次余量清单显示 $batchNo = 3"
+
+$soBatchId = Invoke-Api -Method Post -Path "/api/sal/orders" -Token $token -Body @{
+    customerId = $customer.id; warehouseId = $warehouse.id; remark = "冒烟-批次"
+    items = @(@{ materialId = $m3b.id; qty = 10; price = 9.90 })
+}
+Invoke-Api -Method Post -Path "/api/sal/orders/$soBatchId/confirm" -Token $token | Out-Null
+$soBatchItem = (Invoke-Api -Method Get -Path "/api/sal/orders/$soBatchId" -Token $token).items[0]
+
+# 订单允许出 10，但这一批只有 3：总库存够不代表这一批够
+$overShip = Invoke-Api -Method Post -Path "/api/sal/shipments" -Token $token -Body @{
+    orderId = $soBatchId; warehouseId = $warehouse.id
+    items = @(@{ orderItemId = $soBatchItem.id; materialId = $m3b.id; qty = 5; price = 9.90; batchNo = $batchNo })
+}
+$batchBlocked = $false
+try {
+    Invoke-Api -Method Post -Path "/api/sal/shipments/$overShip/confirm" -Token $token | Out-Null
+} catch {
+    $batchBlocked = $_.Exception.Message -match "2001|批次"
+}
+Assert-True $batchBlocked "总库存够但批次不够，出库被批次校验拦住"
+
+$okShip = Invoke-Api -Method Post -Path "/api/sal/shipments" -Token $token -Body @{
+    orderId = $soBatchId; warehouseId = $warehouse.id
+    items = @(@{ orderItemId = $soBatchItem.id; materialId = $m3b.id; qty = 3; price = 9.90; batchNo = $batchNo })
+}
+Invoke-Api -Method Post -Path "/api/sal/shipments/$okShip/confirm" -Token $token | Out-Null
+$afterShipRows = (Invoke-Api -Method Get -Path "/api/inv/batches?keyword=$batchNo" -Token $token) |
+                 Where-Object { $_.batchNo -eq $batchNo }
+Assert-True (@($afterShipRows).Count -eq 0) "批次清零后不再出现在余量清单"
+
+Invoke-Api -Method Post -Path "/api/sal/shipments/$okShip/reverse?reason=smoke-test" -Token $token | Out-Null
+$revRow = (Invoke-Api -Method Get -Path "/api/inv/batches?keyword=$batchNo" -Token $token) |
+          Where-Object { $_.batchNo -eq $batchNo }
+Assert-True ($revRow -and [decimal]$revRow.qty -eq 3) "红冲出库后批次余量回补 3"
+
+$m3b.batchManaged = 0
+Invoke-Api -Method Post -Path "/api/md/materials" -Token $token -Body $m3b | Out-Null
+$m3bFinal = (Invoke-Api -Method Get -Path "/api/md/materials/list" -Token $token) | Where-Object { $_.code -eq "M-1003" }
+Assert-True ($m3bFinal.batchManaged -eq 0) "批次开关已还原，不影响其他用例"
+
+Write-Host "`n=== 17. 期初往来导入 / 账龄 / 审计日志 ===" -ForegroundColor Cyan
+
+# 账龄：应收、应付都应返回四档区间
+$agingAr = Invoke-Api -Method Get -Path "/api/fin/arap/aging?type=AR" -Token $token
+Assert-True (@($agingAr).Count -eq 4) "应收账龄返回四档区间（实际 $($agingAr.Count)）"
+$agingAp = Invoke-Api -Method Get -Path "/api/fin/arap/aging?type=AP" -Token $token
+Assert-True (@($agingAp).Count -eq 4) "应付账龄返回四档区间（实际 $($agingAp.Count)）"
+
+# 审计日志只读分页，且至少有本轮操作记录
+$audit = Invoke-Api -Method Get -Path "/api/system/audit?page=1&size=10" -Token $token
+Assert-True ($audit.total -ge 1) "审计日志有记录（total=$($audit.total)）"
+
+# 期初往来导入：模板示例编码即 seed 客户 C-001 / 供应商 S-001
+$arTpl = Join-Path $env:TEMP ("liteerp-ar-" + [guid]::NewGuid().ToString("N") + ".xlsx")
+Invoke-WebRequest -Uri "$BaseUrl/api/fin/arap/opening-template?type=AR" -Headers @{ Authorization = "Bearer $token" } -OutFile $arTpl -UseBasicParsing | Out-Null
+$impAr = Invoke-RestMethod -Uri "$BaseUrl/api/fin/arap/opening-import?type=AR" -Method Post -Headers @{ Authorization = "Bearer $token" } -Form @{ file = Get-Item $arTpl }
+Assert-True ($impAr.data.committed -and $impAr.data.success -eq 1) "期初应收导入成功（success=$($impAr.data.success) failed=$($impAr.data.failed)）"
+
+$apTpl = Join-Path $env:TEMP ("liteerp-ap-" + [guid]::NewGuid().ToString("N") + ".xlsx")
+Invoke-WebRequest -Uri "$BaseUrl/api/fin/arap/opening-template?type=AP" -Headers @{ Authorization = "Bearer $token" } -OutFile $apTpl -UseBasicParsing | Out-Null
+$impAp = Invoke-RestMethod -Uri "$BaseUrl/api/fin/arap/opening-import?type=AP" -Method Post -Headers @{ Authorization = "Bearer $token" } -Form @{ file = Get-Item $apTpl }
+Assert-True ($impAp.data.committed -and $impAp.data.success -eq 1) "期初应付导入成功（success=$($impAp.data.success) failed=$($impAp.data.failed)）"
+
+# 台账可追溯到期初挂账
+$arPage = Invoke-Api -Method Get -Path "/api/fin/arap?type=AR&size=50" -Token $token
+$openingRow = $arPage.records | Where-Object { $_.sourceNo -eq "期初挂账导入" } | Select-Object -First 1
+Assert-True ($null -ne $openingRow) "应收台账可追溯到期初挂账导入记录"
+
 Write-Host "`n============================================" -ForegroundColor Yellow
 Write-Host " 通过: $($script:passed)   失败: $($script:failed)" -ForegroundColor Yellow
 Write-Host "============================================" -ForegroundColor Yellow

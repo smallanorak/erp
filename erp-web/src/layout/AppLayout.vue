@@ -15,12 +15,12 @@
         text-color="#c7d2e4"
         active-text-color="#ffffff"
       >
-        <el-menu-item index="/dashboard">
+        <el-menu-item index="/dashboard" v-if="userStore.can('menu:dashboard')">
           <el-icon><DataBoard /></el-icon>
           <template #title>经营看板</template>
         </el-menu-item>
 
-        <el-sub-menu index="md">
+        <el-sub-menu index="md" v-if="userStore.can('menu:masterdata')">
           <template #title>
             <el-icon><Files /></el-icon>
             <span>基础档案</span>
@@ -31,7 +31,7 @@
           <el-menu-item index="/md/warehouses">仓库档案</el-menu-item>
         </el-sub-menu>
 
-        <el-sub-menu index="pur">
+        <el-sub-menu index="pur" v-if="userStore.can('menu:purchase')">
           <template #title>
             <el-icon><ShoppingCart /></el-icon>
             <span>采购管理</span>
@@ -40,7 +40,7 @@
           <el-menu-item index="/pur/receipts">采购入库</el-menu-item>
         </el-sub-menu>
 
-        <el-sub-menu index="sal">
+        <el-sub-menu index="sal" v-if="userStore.can('menu:sales')">
           <template #title>
             <el-icon><Sell /></el-icon>
             <span>销售管理</span>
@@ -49,17 +49,18 @@
           <el-menu-item index="/sal/shipments">销售出库</el-menu-item>
         </el-sub-menu>
 
-        <el-sub-menu index="inv">
+        <el-sub-menu index="inv" v-if="userStore.can('menu:inventory')">
           <template #title>
             <el-icon><Box /></el-icon>
             <span>库存管理</span>
           </template>
           <el-menu-item index="/inv/stocks">库存余额</el-menu-item>
+          <el-menu-item index="/inv/batches">批次余量</el-menu-item>
           <el-menu-item index="/inv/txns">出入库流水</el-menu-item>
           <el-menu-item index="/inv/adjustments">库存调整</el-menu-item>
         </el-sub-menu>
 
-        <el-sub-menu index="fin">
+        <el-sub-menu index="fin" v-if="userStore.can('menu:finance')">
           <template #title>
             <el-icon><Wallet /></el-icon>
             <span>往来账</span>
@@ -68,12 +69,14 @@
           <el-menu-item index="/fin/settlements">收付款单</el-menu-item>
         </el-sub-menu>
 
-        <el-sub-menu index="sys" v-if="userStore.isAdmin">
+        <el-sub-menu index="sys" v-if="userStore.can('menu:system')">
           <template #title>
             <el-icon><Setting /></el-icon>
             <span>系统设置</span>
           </template>
-          <el-menu-item index="/system/users">用户管理</el-menu-item>
+          <el-menu-item index="/system/users" v-if="userStore.can('sys:user')">用户管理</el-menu-item>
+          <el-menu-item index="/system/roles" v-if="userStore.can('sys:role')">角色权限</el-menu-item>
+          <el-menu-item index="/system/audit" v-if="userStore.can('sys:audit')">审计日志</el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>
@@ -86,6 +89,9 @@
         <span class="title">{{ route.meta.title }}</span>
         <div class="spacer"></div>
         <el-tag size="small" type="info" effect="plain">{{ userStore.user?.tenantName }}</el-tag>
+        <el-tag v-if="!userStore.isAdmin && userStore.roleNames.length" size="small" effect="plain">
+          {{ userStore.roleNames.join(' / ') }}
+        </el-tag>
         <el-dropdown @command="onCommand">
           <span class="user">
             {{ userStore.user?.realName || userStore.user?.username }}

@@ -42,5 +42,8 @@ public class SalesShipmentRequest {
 
         @NotNull(message = "单价不能为空")
         private BigDecimal price;
+
+        @Schema(description = "批次号，物料启用批次管理时必填")
+        private String batchNo;
     }
 }

@@ -28,10 +28,11 @@
         </el-table-column>
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="confirm(row)">确认出库</el-button>
-            <el-button v-if="row.status === 'DRAFT'" link type="danger" @click="cancel(row)">作废</el-button>
-            <el-button v-if="row.status === 'CONFIRMED'" link type="warning" @click="reverse(row)">红冲</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('sal:shipment')" link type="primary" @click="confirm(row)">确认出库</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('sal:shipment')" link type="danger" @click="cancel(row)">作废</el-button>
+            <el-button v-if="row.status === 'CONFIRMED' && can('sal:reverse')" link type="warning" @click="reverse(row)">红冲</el-button>
             <el-button link type="info" @click="openDetail(row)">明细</el-button>
+            <el-button link type="primary" @click="printDoc(row)">打印</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -58,6 +59,10 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { salesApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const rows = ref([])
 const total = ref(0)
@@ -130,6 +135,11 @@ async function reverse(row) {
 async function openDetail(row) {
   detail.value = await salesApi.shipmentDetail(row.id)
   detailVisible.value = true
+}
+
+/** 打印页是独立路由，用新窗口打开，避免打印时带着侧边栏 */
+function printDoc(row) {
+  window.open(`#/print/sal-shipment/${row.id}`, '_blank')
 }
 
 onMounted(load)

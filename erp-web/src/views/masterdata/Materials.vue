@@ -23,6 +23,12 @@ const columns = [
   { prop: 'salePrice', label: '参考售价', width: 110, align: 'right' },
   { prop: 'safetyStock', label: '安全库存', width: 110, align: 'right' },
   {
+    prop: 'batchManaged',
+    label: '批次管理',
+    width: 100,
+    formatter: (row) => (row.batchManaged === 1 ? '启用' : '—')
+  },
+  {
     prop: 'status',
     label: '状态',
     width: 90,
@@ -46,6 +52,7 @@ const fields = computed(() => [
   { prop: 'purchasePrice', label: '参考进价', type: 'number' },
   { prop: 'salePrice', label: '参考售价', type: 'number' },
   { prop: 'safetyStock', label: '安全库存', type: 'number', precision: 4 },
+  { prop: 'batchManaged', label: '批次管理', type: 'switch', default: 0 },
   { prop: 'status', label: '启用', type: 'switch', default: 1 },
   { prop: 'remark', label: '备注', type: 'textarea' }
 ])

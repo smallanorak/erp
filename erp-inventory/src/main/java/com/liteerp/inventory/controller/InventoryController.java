@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -59,8 +60,17 @@ public class InventoryController {
         return Result.ok(inventoryService.summary());
     }
 
+    @Operation(summary = "批次余量清单（按流水聚合，只返回余量不为 0 的批次）")
+    @GetMapping("/batches")
+    public Result<List<Map<String, Object>>> batches(@RequestParam(required = false) Long materialId,
+                                                     @RequestParam(required = false) Long warehouseId,
+                                                     @RequestParam(required = false) String keyword) {
+        return Result.ok(inventoryService.batchStocks(materialId, warehouseId, keyword));
+    }
+
     @Operation(summary = "期初库存 Excel 导入（仅限无库存的商品）")
     @PostMapping("/stocks/import")
+    @PreAuthorize("hasAuthority('inv:adjust')")
     @AuditLog(module = "库存", action = "期初建账导入")
     public Result<ImportResult> importInitStock(@RequestParam("file") MultipartFile file) throws IOException {
         checkExcel(file);

@@ -31,5 +31,6 @@ public class LoginResponse implements Serializable {
         private String tenantName;
         private boolean admin;
         private List<String> roles;
+        private List<String> permissions;
     }
 }

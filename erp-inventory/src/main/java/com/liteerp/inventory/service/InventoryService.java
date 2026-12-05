@@ -84,6 +84,30 @@ public class InventoryService {
         int direction = bizType.getDirection();
         BigDecimal changeQty = direction > 0 ? cmd.getQty() : cmd.getQty().negate();
         BigDecimal after = before.add(changeQty);
+
+        // 批次校验：启用批次管理的物料，入出都必须说清是哪一批。
+        // 出库还要单独核对该批次自己的余量——总库存够不代表这一批够，
+        // 否则账上从 A 批出 100 件、实际发的是 B 批，追溯就断了。
+        String batchNo = cmd.getBatchNo() == null ? null : cmd.getBatchNo().trim();
+        if (batchNo != null && batchNo.isEmpty()) {
+            batchNo = null;
+        }
+        boolean batchManaged = material.getBatchManaged() != null && material.getBatchManaged() == 1;
+        if (batchManaged && batchNo == null) {
+            throw BizException.of(ErrorCode.PARAM_ERROR,
+                    material.getName() + " 启用了批次管理，必须指定批次号");
+        }
+        if (batchManaged && direction < 0) {
+            BigDecimal batchQty = batchQtyOf(warehouse.getId(), material.getId(), batchNo);
+            if (batchQty.compareTo(cmd.getQty()) < 0) {
+                throw BizException.of(ErrorCode.STOCK_NOT_ENOUGH,
+                        String.format("%s 批次【%s】在【%s】余量 %s，不足 %s",
+                                material.getName(), batchNo, warehouse.getName(),
+                                batchQty.stripTrailingZeros().toPlainString(),
+                                cmd.getQty().stripTrailingZeros().toPlainString()));
+            }
+        }
+
         if (after.signum() < 0) {
             throw BizException.of(ErrorCode.STOCK_NOT_ENOUGH,
                     String.format("%s 在【%s】现有库存 %s，不足 %s",
@@ -131,6 +155,7 @@ public class InventoryService {
         txn.setRefType(cmd.getRefType());
         txn.setRefId(cmd.getRefId());
         txn.setRemark(cmd.getRemark());
+        txn.setBatchNo(batchNo);
         txnMapper.insert(txn);
 
         log.info("库存变动 docNo={} material={} {} {} -> {}", cmd.getDocNo(), material.getCode(),
@@ -353,7 +378,8 @@ public class InventoryService {
         }
         if (StringUtils.hasText(query.getKeyword())) {
             String kw = query.getKeyword().trim();
-            wrapper.and(w -> w.like("doc_no", kw).or().like("material_name", kw).or().like("material_code", kw));
+            wrapper.and(w -> w.like("doc_no", kw).or().like("material_name", kw).or().like("material_code", kw)
+                    .or().like("batch_no", kw));
         }
         wrapper.orderByDesc("created_at");
         return PageResult.of(txnMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
@@ -425,6 +451,55 @@ public class InventoryService {
     private BigDecimal queryScalar(String sql, Object... args) {
         BigDecimal value = jdbcTemplate.queryForObject(sql, BigDecimal.class, args);
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    /** 某批次在指定仓库的当前余量（流水聚合，非独立余额表） */
+    private BigDecimal batchQtyOf(Long warehouseId, Long materialId, String batchNo) {
+        return queryScalar("""
+                select coalesce(sum(case when direction > 0 then qty else -qty end), 0)
+                from inv_txn
+                where tenant_id = ? and warehouse_id = ? and material_id = ? and batch_no = ? and deleted = 0
+                """, TenantContext.getTenantId(), warehouseId, materialId, batchNo);
+    }
+
+    /**
+     * 批次余量清单：按 (仓库, 物料, 批次) 聚合流水，只返回余量不为 0 的批次。
+     * 已清零的批次不展示，但流水本身还在——要查历史某批的去向，走流水页。
+     */
+    public List<Map<String, Object>> batchStocks(Long materialId, Long warehouseId, String keyword) {
+        StringBuilder sql = new StringBuilder("""
+                select t.warehouse_id as warehouseId, t.warehouse_name as warehouseName,
+                       t.material_id as materialId, t.material_code as materialCode,
+                       t.material_name as materialName, t.unit_name as unitName,
+                       t.batch_no as batchNo,
+                       sum(case when t.direction > 0 then t.qty else -t.qty end) as qty
+                from inv_txn t
+                where t.tenant_id = ? and t.batch_no is not null and t.deleted = 0
+                """);
+        List<Object> args = new ArrayList<>();
+        args.add(TenantContext.getTenantId());
+        if (materialId != null) {
+            sql.append(" and t.material_id = ? ");
+            args.add(materialId);
+        }
+        if (warehouseId != null) {
+            sql.append(" and t.warehouse_id = ? ");
+            args.add(warehouseId);
+        }
+        if (StringUtils.hasText(keyword)) {
+            sql.append(" and (t.batch_no like ? or t.material_code like ? or t.material_name like ?) ");
+            String like = "%" + keyword.trim() + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        sql.append("""
+                 group by t.warehouse_id, t.warehouse_name, t.material_id, t.material_code,
+                          t.material_name, t.unit_name, t.batch_no
+                 having sum(case when t.direction > 0 then t.qty else -t.qty end) <> 0
+                 order by t.material_code, t.batch_no
+                """);
+        return jdbcTemplate.queryForList(sql.toString(), args.toArray());
     }
 
     private BigDecimal nvl(BigDecimal value) {

@@ -15,6 +15,96 @@
 
 ---
 
+## [v1.3.0] - 2026-12-05
+
+这一版补的是**日常使用**里最缺的三块，而不是账务严格性：谁能做什么（权限码）、单子怎么给外部看（打印）、这批货从哪来（批次追溯）。前三个版本都在"纠错链路"上加固，用户真正的日活却是"录单—打印—发货—对账"，这次把这三件事拉齐。
+
+### 新增
+
+**期初应收应付导入（上线阻断项）**
+
+- 新建账套时最挡路的一件事：`fin_ar_ap` 只能由出入库单据产生，历史未收未付的账进不来，等于让用户从零开始记账
+- 接口 `POST /api/fin/arap/opening-import?type=AR|AP`、`GET /api/fin/arap/opening-template?type=AR|AP`（权限码 `fin:opening`）
+- Excel 全量校验，任一行有问题整批拒绝并报行号；导入的台账来源标记为 `OPENING`，与业务单据产生的账在台账里可区分、也可追溯
+
+**账龄分析**
+
+- `fin_ar_ap` 新增到期日，业务单据自动按账期生成；接口 `GET /api/fin/arap/aging?type=AR|AP` 输出 30/60/90/90 天以上四档
+- 前端「应收应付」页新增账龄视图
+
+**审计日志查询页**
+
+- 此前审计只落库、没有任何查询入口，"账能倒查到人"这句承诺停在数据库里
+- 接口 `GET /api/system/audit`（权限码 `sys:audit`），前端新增「系统设置 → 审计日志」页面，可按人、模块、时间筛
+
+**权限码模型**
+
+- 23 个权限码：`menu:*` 7 个（工作台、基础档案、采购、销售、库存、往来账、系统设置）+ `*:action` 16 个（`md:edit`、`pur:order`、`pur:receipt`、`pur:reverse`、`sal:order`、`sal:shipment`、`sal:reverse`、`inv:view`、`inv:adjust`、`fin:view`、`fin:settle`、`fin:reverse`、`fin:opening`、`sys:user`、`sys:role`、`sys:audit`）
+- 新表 `sys_permission`（权限字典）、`sys_role_permission`（角色授权），Flyway `V6__add_permission.sql`
+- 接口 `GET /api/system/roles`、`GET /api/system/roles/permissions`、`GET /api/system/roles/{id}/permissions`、`PUT /api/system/roles/{id}/permissions`（覆盖式保存）
+- 五个内置角色 ADMIN / PURCHASER / SALES / WAREHOUSE / FINANCE 的默认授权矩阵由 `AdminInitializer` 在启动时补齐，**只在角色当前无任何授权时灌入**，绝不覆盖管理员后来手工调整的结果
+- 前端新增「系统设置 → 角色权限」：左侧角色列表，右侧按模块分组的权限勾选矩阵，带组内全选 / 半选
+- 前端权限三层：路由 `meta.perm` 守卫（进不去就跳工作台并提示原因）、菜单项 `v-if`（看不见）、按钮级 `can()`（点不动，基础档案降级为只读）
+
+**单据打印模板**
+
+- 独立打印路由 `/print/:type/:id`，不进主布局——打印时不带侧边栏比事后用 CSS 藏更干净
+- 支持采购入库单、销售出库单：A4 版面、公司抬头、单据标题、三列 meta 区、明细表带合计行、**金额大写**、签字栏（制单/审核/仓管签字或客户签收/日期）、页脚
+- 没有引入 JasperReports 之类的模板引擎：中小企业打印需求稳定，一个 `@media print` 的 Vue 页面够用，省掉一套模板设计器与字体授权
+- 明细表新增批次号列，与批次追踪配套
+
+**批次 / 序列号追踪**
+
+- 物料档案新增「批次管理」开关（`md_material.batch_managed`），按物料粒度启用
+- `inv_txn`、`pur_receipt_item`、`sal_shipment_item`、`inv_adjustment_item` 四张表新增 `batch_no`，Flyway `V7__add_batch_tracking.sql`
+- 接口 `GET /api/inv/batches`：按仓库 / 物料 / 批次聚合的余量清单，只返回余量不为 0 的批次
+- 入库不填批次号（物料已启用批次管理）→ `PARAM_ERROR`；出库该批次余量不足 → `2001`，提示语明确写"批次【X】在【Y】余量 Z，不足 N"
+- 出入库流水支持按批次号搜索；流水页与打印单均展示批次号
+- 前端新增「库存管理 → 批次余量」页面；采购入库、销售出库弹窗均带批次号输入，启用批次管理的物料在前端先标红提示，不让人填完才被后端打回
+
+### 设计决策
+
+**权限码随 JWT 下发，改权限需重登。** 登录时把权限码算好塞进 `perms` claim，而不是每个请求查一次库。一次请求零额外查询，代价是管理员调整授权后当事人要退出重登才生效——这个代价换来的简单性在小团队账套里划算，但必须写在界面和文档里，否则会出现"我明明给了权限他还是 403"的工单。角色权限页已就此加了提示文案。
+
+**超级管理员不走角色关联。** `sys_user.is_admin = 1` 的用户登录时直接注入全量权限码。这样即使有人把 ADMIN 角色的授权改坏，也总还有账号能进系统把它修回来。
+
+**批次不建余额表。** 批次余量由 `inv_txn` 按 (仓库, 物料, 批次号) 聚合得出，不另设批次余额表。双写必然会出现"批次账与库存账对不上"，而库存只有一个真相（`inv_stock`），批次是流水的维度，不是第二份余额。代价是余量查询走聚合，靠 `idx_txn_batch`、`idx_txn_batch_wh` 两个索引支撑；中小企业单账套流水几十万行完全够用，真到千万级再上物化表，那时也知道该按什么维度物化。
+
+**批次只做追溯，不做批次级个别计价。** 成本口径仍是物料的移动加权平均。批次个别计价是另一量级的功能，且有明确会计前提（先进先出还是指定批次），不该混在追溯能力里悄悄生效。
+
+**红冲按原批次回补。** 入库红冲扣回原批次、出库红冲冲回原批次。若不做这一步，批次管理的物料红冲会直接失败（出库无批次号），或者账回到一个凭空冒出的空批次上。
+
+### 变更
+
+- 所有写接口按权限码加 `@PreAuthorize`；**查询接口一律不设权限码**（登录即可看），只有写操作受控
+- `SysUserController` 的 `hasRole('ADMIN')` 全部改为 `hasAuthority('sys:user')`，管理员身份不再硬编码在注解里
+- 库存流水关键字搜索扩展到批次号
+
+### 修复
+
+- `V7__add_batch_reserved.sql` 与 `V7__add_batch_tracking.sql` 版本号撞车，Flyway 启动直接报 `Found more than one migration with version 7`。删除前者（列结构已被后者完全覆盖）
+- 旧迁移脚本的编译产物残留在 `erp-server/target/classes` 里被打进 jar，源码删了仍然报冲突。对 `erp-server` 执行 `clean install` 才真正清掉
+- `MdMaterial.batchManaged` 被重复声明一次，一个字段重复让整个 masterdata 模块的 Lombok 注解处理崩溃，报出的却是"MdWarehouse 未实现 CodedEntity 的 getName()"这类误导性错误
+- 一次批量替换误删了销售出库 `changeStock` 的 `.refId(...).build())` 与成本回写两行，已补回
+
+### 验证
+
+- 冒烟脚本新增第 15 节（权限码）、第 16 节（批次）、第 17 节（期初往来导入 / 账龄 / 审计日志），断言 50 → **72 项**
+  - 权限：管理员全量权限码、角色授权幂等保存、受限账号拿到角色授权但不含未授权码、缺 `md:edit` 的账号删除物料被 403 拦截
+  - 批次：启用开关、无批次入库被拦、带批次入库、余量清单、总库存够但批次不够被拦、清零后从清单消失、红冲出库回补
+  - 往来与审计：账龄四档、审计有记录、期初应收/应付导入成功、导入的台账可追溯来源
+- 全新空库首跑 72/72 PASS
+- 批次链路另用独立探针逐项核对（物料启批次 → 采购入库 → 余量 → 超量出库拦截 → 正常出库 → 红冲回补），全部符合预期后才并入冒烟
+- 前端 `npm run build` 通过
+
+### 升级说明
+
+- Flyway `V6__add_permission.sql` 只新建两张表并插入 23 条权限字典，`V7__add_batch_tracking.sql` 只给既有表加列与索引，均不修改既有列，可直接滚动升级
+- 升级后**所有人都需要重新登录一次**才能拿到新的 JWT（含 `perms` claim）；升级前签发的旧 token 中没有权限码，调用写接口会被 403
+- 角色与权限的关联刻意不在 SQL 里预置（角色由 `AdminInitializer` 启动时创建，Flyway 跑在它之前），首次启动会按默认矩阵补齐
+
+---
+
 ## [v1.2.0] - 2026-12-04
 
 补上**在库修正的合法入口**。在此之前，除期初建账外，系统没有办法说明"盘点少了 3 件""样品领用 2 件"这类事——用户只能拿红冲去凑，单据链路因此失真：一张销售出库单被红冲，账面上等于"这单没发生过"，但货确实出去了。
@@ -213,7 +303,8 @@
 
 ---
 
+[v1.3.0]: https://github.com/smallanorak/erp/releases/tag/v1.3.0
 [v1.2.0]: https://github.com/smallanorak/erp/releases/tag/v1.2.0
 [v1.1.0]: https://github.com/smallanorak/erp/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/smallanorak/erp/releases/tag/v1.0.0
-[Unreleased]: https://github.com/smallanorak/erp/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/smallanorak/erp/compare/v1.3.0...HEAD

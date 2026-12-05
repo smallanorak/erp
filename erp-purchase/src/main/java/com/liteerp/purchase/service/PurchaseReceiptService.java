@@ -139,6 +139,7 @@ public class PurchaseReceiptService {
             item.setUnitName(material.getUnitName());
             item.setQty(row.getQty());
             item.setPrice(row.getPrice());
+            item.setBatchNo(row.getBatchNo());
             item.setAmount(row.getQty().multiply(row.getPrice()).setScale(2, RoundingMode.HALF_UP));
             items.add(item);
             total = total.add(item.getAmount());
@@ -200,6 +201,7 @@ public class PurchaseReceiptService {
                     .materialId(item.getMaterialId())
                     .qty(item.getQty())
                     .unitCost(item.getPrice())
+                    .batchNo(item.getBatchNo())
                     .refType("PUR_RECEIPT")
                     .refId(receipt.getId())
                     .build());
@@ -291,6 +293,7 @@ public class PurchaseReceiptService {
                     .warehouseId(receipt.getWarehouseId())
                     .materialId(item.getMaterialId())
                     .qty(item.getQty())
+                    .batchNo(item.getBatchNo())
                     .refType("PUR_RECEIPT")
                     .refId(receipt.getId())
                     .remark("红冲入库：" + (reason == null ? "未填写原因" : reason))

@@ -10,7 +10,7 @@
       </el-select>
       <el-button @click="reload">查询</el-button>
       <div class="spacer"></div>
-      <el-button type="primary" @click="openCreate"><el-icon><Plus /></el-icon>新建采购订单</el-button>
+      <el-button v-if="can('pur:order')" type="primary" @click="openCreate"><el-icon><Plus /></el-icon>新建采购订单</el-button>
     </div>
 
     <div class="card">
@@ -29,9 +29,9 @@
         </el-table-column>
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="submitOrder(row)">确认</el-button>
-            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="row.status === 'CONFIRMED'" link type="success" @click="openReceive(row)">入库</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('pur:order')" link type="primary" @click="submitOrder(row)">确认</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('pur:order')" link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="row.status === 'CONFIRMED' && can('pur:receipt')" link type="success" @click="openReceive(row)">入库</el-button>
             <el-button link type="info" @click="openDetail(row)">明细</el-button>
             <el-popconfirm v-if="row.status === 'DRAFT'" title="确认删除草稿订单？" @confirm="remove(row)">
               <template #reference><el-button link type="danger">删除</el-button></template>
@@ -138,6 +138,15 @@
             <el-input-number v-model="row.qty" :min="0" :precision="4" :controls="false" style="width: 100%" />
           </template>
         </el-table-column>
+        <el-table-column label="批次号" width="170">
+          <template #default="{ row }">
+            <el-input
+              v-model="row.batchNo"
+              size="small"
+              :placeholder="row.batchManaged ? '该物料必填' : '可选'"
+            />
+          </template>
+        </el-table-column>
       </el-table>
       <template #footer>
         <el-button @click="receiveVisible = false">取消</el-button>
@@ -169,6 +178,10 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { purchaseApi, supplierApi, warehouseApi, materialApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const rows = ref([])
 const total = ref(0)
@@ -304,7 +317,10 @@ async function openReceive(row) {
       orderQty: Number(i.qty),
       receivedQty: Number(i.receivedQty || 0),
       qty: remain > 0 ? remain : 0,
-      price: Number(i.price)
+      price: Number(i.price),
+      batchNo: '',
+      // 后端会拦，前端先标出来免得填完才发现白填一遍
+      batchManaged: materials.value.find((m) => m.id === i.materialId)?.batchManaged === 1
     }
   })
   receiveVisible.value = true
@@ -314,6 +330,8 @@ async function submitReceive() {
   const items = receiveForm.items.filter((i) => i.qty > 0)
   if (!items.length) return ElMessage.warning('请填写入库数量')
   if (!receiveForm.warehouseId) return ElMessage.warning('请选择入库仓库')
+  const missingBatch = items.find((i) => i.batchManaged && !String(i.batchNo || '').trim())
+  if (missingBatch) return ElMessage.warning(`${missingBatch.materialName} 启用了批次管理，请填写批次号`)
   saving.value = true
   try {
     const receiptId = await purchaseApi.saveReceipt({
@@ -323,7 +341,8 @@ async function submitReceive() {
         orderItemId: i.orderItemId,
         materialId: i.materialId,
         qty: i.qty,
-        price: i.price
+        price: i.price,
+        batchNo: String(i.batchNo || '').trim() || null
       }))
     })
     await purchaseApi.confirmReceipt(receiptId)

@@ -8,6 +8,23 @@ export const useUserStore = defineStore('user', () => {
 
   const isLoggedIn = computed(() => !!token.value)
   const isAdmin = computed(() => user.value?.admin === true)
+  const permissions = computed(() => user.value?.permissions || [])
+  const roleNames = computed(() => user.value?.roles || [])
+
+  /**
+   * 是否拥有某权限码。admin 恒为 true（后端登录时已注入全量权限码，
+   * 这里只是兜底：万一 token 是老版本签发的、没有 perms 字段）。
+   */
+  function can(code) {
+    if (isAdmin.value) return true
+    return permissions.value.includes(code)
+  }
+
+  /** 拥有任意一个权限码即通过，用于"多个角色都能进"的页面 */
+  function canAny(codes) {
+    if (isAdmin.value) return true
+    return codes.some(c => permissions.value.includes(c))
+  }
 
   async function login(payload) {
     const data = await authApi.login(payload)
@@ -35,5 +52,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('liteerp_user')
   }
 
-  return { token, user, isLoggedIn, isAdmin, login, refresh, logout }
+  return { token, user, isLoggedIn, isAdmin, permissions, roleNames, can, canAny, login, refresh, logout }
 })

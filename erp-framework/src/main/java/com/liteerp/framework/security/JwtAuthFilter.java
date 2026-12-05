@@ -33,10 +33,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             String token = header.substring(7);
             try {
                 LoginUser user = tokenProvider.parse(token);
-                List<SimpleGrantedAuthority> authorities = user.getRoles() == null ? List.of()
-                        : user.getRoles().stream()
-                        .map(r -> new SimpleGrantedAuthority("ROLE_" + r))
-                        .toList();
+                // 角色加 ROLE_ 前缀（hasRole 用），权限码原样（hasAuthority 用）
+                List<SimpleGrantedAuthority> authorities = new java.util.ArrayList<>();
+                if (user.getRoles() != null) {
+                    user.getRoles().forEach(r -> authorities.add(new SimpleGrantedAuthority("ROLE_" + r)));
+                }
+                if (user.getPermissions() != null) {
+                    user.getPermissions().forEach(p -> authorities.add(new SimpleGrantedAuthority(p)));
+                }
                 UsernamePasswordAuthenticationToken auth =
                         new UsernamePasswordAuthenticationToken(user, null, authorities);
                 SecurityContextHolder.getContext().setAuthentication(auth);

@@ -20,6 +20,9 @@ public class SalShipmentItem extends BaseEntity {
     private String materialName;
     private String unitName;
 
+    /** 批次号：物料启用批次管理时，出库必须指明从哪一批扣 */
+    private String batchNo;
+
     private BigDecimal qty;
     private BigDecimal price;
     private BigDecimal amount;

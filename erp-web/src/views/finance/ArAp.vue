@@ -13,6 +13,17 @@
         <el-option label="已结清" value="SETTLED" />
       </el-select>
       <el-button @click="reload">查询</el-button>
+      <div class="spacer"></div>
+      <el-button v-if="can('fin:opening')" @click="pickImport">期初挂账导入</el-button>
+      <el-button text @click="downloadTpl">下载模板</el-button>
+      <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onImport" />
+    </div>
+
+    <div class="aging-grid" v-if="agingRows.length">
+      <div class="aging-card" v-for="a in agingRows" :key="a.label">
+        <div class="label">{{ a.label }}</div>
+        <div class="value">{{ money(a.balance) }}</div>
+      </div>
     </div>
 
     <div class="stat-grid" style="margin-bottom: 14px">
@@ -54,7 +65,7 @@
         </el-table-column>
         <el-table-column label="操作" width="110" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-if="row.status !== 'SETTLED'" link type="primary" @click="openSettle(row)">
+            <el-button v-if="row.status !== 'SETTLED' && can('fin:settle')" link type="primary" @click="openSettle(row)">
               {{ type === 'AR' ? '收款' : '付款' }}
             </el-button>
             <span v-else class="muted">已结清</span>
@@ -101,6 +112,10 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { financeApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const type = ref('AR')
 const rows = ref([])
@@ -148,6 +163,47 @@ function onTypeChange() {
   reload()
 }
 
+const agingRows = ref([])
+const fileInput = ref()
+
+async function loadAging() {
+  try {
+    agingRows.value = await financeApi.aging(type.value)
+  } catch (e) {
+    agingRows.value = []
+  }
+}
+
+function pickImport() {
+  fileInput.value.click()
+}
+
+async function onImport(e) {
+  const file = e.target.files[0]
+  if (!file) return
+  try {
+    const res = await financeApi.openingImport(type.value, file)
+    if (res.committed) {
+      ElMessage.success(`导入成功 ${res.success} 行`)
+    } else {
+      ElMessage.error(`校验未通过：${res.failed} 行被拒绝，请按行号原因修改后重试`)
+    }
+    load()
+  } finally {
+    e.target.value = ''
+  }
+}
+
+async function downloadTpl() {
+  const blob = await financeApi.openingTemplate(type.value)
+  const url = URL.createObjectURL(new Blob([blob]))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `期初${type.value === 'AR' ? '应收' : '应付'}导入模板.xlsx`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 function openSettle(row) {
   current.value = row
   settleForm.amount = Number(row.balance)
@@ -184,5 +240,34 @@ onMounted(load)
   margin-top: 14px;
   justify-content: flex-end;
   display: flex;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.aging-grid {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.aging-card {
+  background: #fff;
+  border: 1px solid var(--lite-border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  flex: 1;
+}
+
+.aging-card .label {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.aging-card .value {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 4px;
 }
 </style>

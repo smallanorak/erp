@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="page-toolbar">
-      <el-input v-model="query.keyword" placeholder="单号 / 物料" clearable style="width: 220px"
+      <el-input v-model="query.keyword" placeholder="单号 / 物料 / 批次号" clearable style="width: 220px"
         @keyup.enter="reload" @clear="reload" />
       <el-select v-model="query.bizType" placeholder="全部业务类型" clearable style="width: 170px" @change="reload">
         <el-option label="采购入库" value="PUR_RECEIPT" />
@@ -26,6 +26,11 @@
         <el-table-column prop="warehouseName" label="仓库" width="110" />
         <el-table-column prop="materialCode" label="物料编码" width="120" />
         <el-table-column prop="materialName" label="物料" min-width="150" />
+        <el-table-column prop="batchNo" label="批次号" width="150">
+          <template #default="{ row }">
+            <span :class="{ muted: !row.batchNo }">{{ row.batchNo || '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="变动数量" width="120" align="right">
           <template #default="{ row }">
             <span :style="{ color: row.direction === 1 ? '#2f9e63' : '#e69138' }">

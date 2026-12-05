@@ -16,6 +16,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +26,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 采购接口。
+ *
+ * <p>查询不对权限码设限（登录即可看，主数据与单据是内部公共资料），
+ * 写操作逐一绑定权限码：订单类 {@code pur:order}、入库类 {@code pur:receipt}、
+ * 红冲单独一个 {@code pur:reverse}——红冲会反向动库存和应付，不该让每个能入库的人都做。</p>
+ */
 @Tag(name = "31-采购")
 @RestController
 @RequestMapping("/api/pur")
@@ -51,6 +59,7 @@ public class PurchaseController {
 
     @Operation(summary = "保存采购订单（草稿）")
     @PostMapping("/orders")
+    @PreAuthorize("hasAuthority('pur:order')")
     @AuditLog(module = "采购", action = "保存采购订单")
     public Result<Long> saveOrder(@Valid @RequestBody PurchaseOrderRequest request) {
         return Result.ok(orderService.save(request));
@@ -58,6 +67,7 @@ public class PurchaseController {
 
     @Operation(summary = "确认采购订单")
     @PostMapping("/orders/{id}/confirm")
+    @PreAuthorize("hasAuthority('pur:order')")
     @AuditLog(module = "采购", action = "确认采购订单")
     public Result<Void> confirmOrder(@PathVariable Long id) {
         orderService.confirm(id);
@@ -66,6 +76,7 @@ public class PurchaseController {
 
     @Operation(summary = "关闭采购订单")
     @PostMapping("/orders/{id}/close")
+    @PreAuthorize("hasAuthority('pur:order')")
     @AuditLog(module = "采购", action = "关闭采购订单")
     public Result<Void> closeOrder(@PathVariable Long id) {
         orderService.close(id);
@@ -74,6 +85,7 @@ public class PurchaseController {
 
     @Operation(summary = "作废采购订单")
     @PostMapping("/orders/{id}/cancel")
+    @PreAuthorize("hasAuthority('pur:order')")
     @AuditLog(module = "采购", action = "作废采购订单")
     public Result<Void> cancelOrder(@PathVariable Long id) {
         orderService.cancel(id);
@@ -82,6 +94,7 @@ public class PurchaseController {
 
     @Operation(summary = "删除采购订单")
     @DeleteMapping("/orders/{id}")
+    @PreAuthorize("hasAuthority('pur:order')")
     @AuditLog(module = "采购", action = "删除采购订单")
     public Result<Void> deleteOrder(@PathVariable Long id) {
         orderService.delete(id);
@@ -105,6 +118,7 @@ public class PurchaseController {
 
     @Operation(summary = "保存入库单（草稿）")
     @PostMapping("/receipts")
+    @PreAuthorize("hasAuthority('pur:receipt')")
     @AuditLog(module = "采购", action = "保存入库单")
     public Result<Long> saveReceipt(@Valid @RequestBody PurchaseReceiptRequest request) {
         return Result.ok(receiptService.save(request));
@@ -112,6 +126,7 @@ public class PurchaseController {
 
     @Operation(summary = "确认入库（联动库存与应付）")
     @PostMapping("/receipts/{id}/confirm")
+    @PreAuthorize("hasAuthority('pur:receipt')")
     @AuditLog(module = "采购", action = "确认入库")
     public Result<Void> confirmReceipt(@PathVariable Long id) {
         receiptService.confirm(id);
@@ -120,6 +135,7 @@ public class PurchaseController {
 
     @Operation(summary = "红冲已确认的入库单（反向库存 + 作废应付）")
     @PostMapping("/receipts/{id}/reverse")
+    @PreAuthorize("hasAuthority('pur:reverse')")
     @AuditLog(module = "采购", action = "红冲入库单")
     public Result<Void> reverseReceipt(@PathVariable Long id,
                                        @RequestParam(required = false) String reason) {
@@ -129,6 +145,7 @@ public class PurchaseController {
 
     @Operation(summary = "作废入库单")
     @PostMapping("/receipts/{id}/cancel")
+    @PreAuthorize("hasAuthority('pur:receipt')")
     @AuditLog(module = "采购", action = "作废入库单")
     public Result<Void> cancelReceipt(@PathVariable Long id) {
         receiptService.cancel(id);
@@ -137,6 +154,7 @@ public class PurchaseController {
 
     @Operation(summary = "删除入库单")
     @DeleteMapping("/receipts/{id}")
+    @PreAuthorize("hasAuthority('pur:receipt')")
     @AuditLog(module = "采购", action = "删除入库单")
     public Result<Void> deleteReceipt(@PathVariable Long id) {
         receiptService.delete(id);

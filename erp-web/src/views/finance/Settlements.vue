@@ -39,7 +39,7 @@
         <el-table-column label="操作" width="170" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="info" @click="openItems(row)">核销明细</el-button>
-            <el-button v-if="row.status === 'CONFIRMED'" link type="warning" @click="reverse(row)">反核销</el-button>
+            <el-button v-if="row.status === 'CONFIRMED' && can('fin:reverse')" link type="warning" @click="reverse(row)">反核销</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -67,6 +67,10 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { financeApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const rows = ref([])
 const total = ref(0)

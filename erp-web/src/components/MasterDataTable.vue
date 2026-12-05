@@ -17,6 +17,7 @@
         <el-icon><Download /></el-icon>下载模板
       </el-button>
       <el-upload
+        v-if="can('md:edit')"
         :show-file-list="false"
         :before-upload="doImport"
         accept=".xlsx"
@@ -26,7 +27,7 @@
           <el-icon><Upload /></el-icon>批量导入
         </el-button>
       </el-upload>
-      <el-button type="primary" @click="openCreate">
+      <el-button v-if="can('md:edit')" type="primary" @click="openCreate">
         <el-icon><Plus /></el-icon>新增{{ title }}
       </el-button>
     </div>
@@ -46,12 +47,15 @@
         />
         <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-popconfirm title="确认删除该记录？" @confirm="remove(row)">
-              <template #reference>
-                <el-button link type="danger">删除</el-button>
-              </template>
-            </el-popconfirm>
+            <template v-if="can('md:edit')">
+              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-popconfirm title="确认删除该记录？" @confirm="remove(row)">
+                <template #reference>
+                  <el-button link type="danger">删除</el-button>
+                </template>
+              </el-popconfirm>
+            </template>
+            <span v-else class="readonly-hint">只读</span>
           </template>
         </el-table-column>
       </el-table>
@@ -118,6 +122,10 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useUserStore } from '../stores/user'
+
+const userStore = useUserStore()
+const can = (code) => userStore.can(code)
 
 const props = defineProps({
   title: { type: String, required: true },

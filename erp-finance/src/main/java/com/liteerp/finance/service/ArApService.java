@@ -146,6 +146,38 @@ public class ArApService {
         return arApMapper.selectList(wrapper);
     }
 
+    /**
+     * 账龄分档：按业务日期距今天数，把未结余额归入 30 天内 / 31-60 / 61-90 / 90+ 四档。
+     *
+     * <p>口径说明：这里按「单据发生日」算账龄，不按到期日——到期日只是承诺付款的时点，
+     * 而老板问的是「这笔钱压了多久」。到期日留作后续超期预警使用。</p>
+     */
+    public List<Map<String, Object>> aging(String type) {
+        Long tenantId = com.liteerp.common.context.TenantContext.getTenantId();
+        List<FinArAp> open = arApMapper.selectList(new QueryWrapper<FinArAp>()
+                .eq("tenant_id", tenantId)
+                .eq("type", type)
+                .ne("status", "SETTLED"));
+
+        BigDecimal[] buckets = {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO};
+        String[] labels = {"30 天内", "31-60 天", "61-90 天", "90 天以上"};
+        for (FinArAp a : open) {
+            BigDecimal balance = a.getBalance() == null ? BigDecimal.ZERO : a.getBalance();
+            long days = a.getBizDate() == null ? 0
+                    : java.time.temporal.ChronoUnit.DAYS.between(a.getBizDate(), LocalDate.now());
+            int idx = days <= 30 ? 0 : days <= 60 ? 1 : days <= 90 ? 2 : 3;
+            buckets[idx] = buckets[idx].add(balance);
+        }
+        List<Map<String, Object>> result = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Map<String, Object> row = new java.util.HashMap<>();
+            row.put("label", labels[i]);
+            row.put("balance", buckets[i]);
+            result.add(row);
+        }
+        return result;
+    }
+
     /** 应收应付查询条件 */
     @lombok.Data
     @lombok.EqualsAndHashCode(callSuper = true)

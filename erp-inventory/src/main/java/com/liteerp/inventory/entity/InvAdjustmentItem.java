@@ -26,6 +26,9 @@ public class InvAdjustmentItem extends BaseEntity {
     @Schema(description = "单位成本：盘盈为入账成本，盘亏为过账时结转的实际均价")
     private BigDecimal price;
 
+    @Schema(description = "批次号：启用批次管理的物料必须指定，盘盈即为该批的入账批号")
+    private String batchNo;
+
     private BigDecimal amount;
     private String remark;
 }

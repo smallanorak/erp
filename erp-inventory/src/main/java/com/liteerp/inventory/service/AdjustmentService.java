@@ -127,6 +127,7 @@ public class AdjustmentService {
             item.setUnitName(material.getUnitName());
             item.setQty(reqItem.getQty());
             item.setPrice(price);
+            item.setBatchNo(reqItem.getBatchNo());
             item.setAmount(price == null ? BigDecimal.ZERO
                     : reqItem.getQty().multiply(price).setScale(2, RoundingMode.HALF_UP));
             item.setRemark(reqItem.getRemark());
@@ -166,6 +167,7 @@ public class AdjustmentService {
                     .warehouseId(adj.getWarehouseId())
                     .materialId(item.getMaterialId())
                     .qty(item.getQty())
+                    .batchNo(item.getBatchNo())
                     .unitCost(profit ? item.getPrice() : null)
                     .refType("INV_ADJUSTMENT")
                     .refId(adj.getId())
@@ -230,6 +232,7 @@ public class AdjustmentService {
                     .warehouseId(adj.getWarehouseId())
                     .materialId(item.getMaterialId())
                     .qty(item.getQty())
+                    .batchNo(item.getBatchNo())
                     .unitCost(profit ? null : item.getPrice())
                     .refType("INV_ADJUSTMENT_REVERSE")
                     .refId(adj.getId())

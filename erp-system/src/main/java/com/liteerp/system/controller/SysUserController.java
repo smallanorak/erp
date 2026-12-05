@@ -31,14 +31,14 @@ public class SysUserController {
 
     @Operation(summary = "用户分页")
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('sys:user')")
     public Result<PageResult<UserVO>> page(PageQuery query) {
         return Result.ok(userService.pageUsers(query));
     }
 
     @Operation(summary = "新增或修改用户")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('sys:user')")
     @AuditLog(module = "系统", action = "保存用户")
     public Result<Long> save(@Valid @RequestBody UserSaveRequest request) {
         return Result.ok(userService.saveUser(request));
@@ -46,7 +46,7 @@ public class SysUserController {
 
     @Operation(summary = "删除用户")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('sys:user')")
     @AuditLog(module = "系统", action = "删除用户")
     public Result<Void> delete(@PathVariable Long id) {
         userService.deleteUser(id);
@@ -55,7 +55,7 @@ public class SysUserController {
 
     @Operation(summary = "重置密码")
     @PostMapping("/{id}/reset-password")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('sys:user')")
     @AuditLog(module = "系统", action = "重置密码")
     public Result<Void> resetPassword(@PathVariable Long id,
                                       @RequestParam(required = false) String password) {

@@ -137,6 +137,7 @@ public class SalesShipmentService {
             item.setUnitName(material.getUnitName());
             item.setQty(row.getQty());
             item.setPrice(row.getPrice());
+            item.setBatchNo(row.getBatchNo());
             item.setAmount(row.getQty().multiply(row.getPrice()).setScale(2, RoundingMode.HALF_UP));
             items.add(item);
             total = total.add(item.getAmount());
@@ -195,6 +196,7 @@ public class SalesShipmentService {
                     .warehouseId(shipment.getWarehouseId())
                     .materialId(item.getMaterialId())
                     .qty(item.getQty())
+                    .batchNo(item.getBatchNo())
                     .refType("SAL_SHIPMENT")
                     .refId(shipment.getId())
                     .build());
@@ -291,6 +293,7 @@ public class SalesShipmentService {
                     .warehouseId(shipment.getWarehouseId())
                     .materialId(item.getMaterialId())
                     .qty(item.getQty())
+                    .batchNo(item.getBatchNo())
                     .unitCost(unitCost)
                     .refType("SAL_SHIPMENT")
                     .refId(shipment.getId())
