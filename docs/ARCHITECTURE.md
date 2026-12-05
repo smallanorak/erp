@@ -695,6 +695,23 @@ V1 的 `create unique index uk_user_username on sys_user (username)` 单租户�
 
 ---
 
+#### ADR-025：备份交给数据库自己，恢复交给脚本；traceId 走三处
+
+**背景**：审查指出"备份/恢复没进产品"和"可观测性几乎为零"。这两件事的共同点是——文档写了不算数，必须有一条命令能跑通。
+
+**备份**：不自己拼 `SELECT * INTO OUTFILE`，而是：
+- H2 用数据库自带的 `BACKUP TO`（单条 SQL，MVStore 保证一致性，不必停服）；内存库不支持时退化为 `SCRIPT TO`（逻辑备份），扩展名跟着内容走
+- MySQL 直接调 `mysqldump --single-transaction`；宿主机没装就报错。**宁可不备份成功，也不给一个看起来成功但内容不完整的包**
+- 外层再包一层 zip，附 `manifest.json`（结构版本 + 关键表行数），恢复后靠行数比对"数据到底回来没有"
+
+**恢复**：不做在线恢复。H2 文件库被进程占着时覆盖，要么失败，要么被进程内存里的旧页写回去，恢复成一半是最坏结果。脚本先探测端口，占用即拒绝；旧库改名保留而非删除。
+
+**可观测性**：`traceId` 同时写 MDC、写 `TraceContext`（`erp-common` 不依赖日志实现）、写响应头；`Result.ok/fail` 自动带上，安全过滤器在 MVC 之外所以手工拼 JSON 时也带上。指标端点交给 actuator，但 `/actuator/**` 限定 `ROLE_ADMIN`——`http.server.requests` 里能看出接口结构与流量。
+
+**代价**：H2 的 `BACKUP TO` 是大文件直写，大库时接口会占一个请求线程（已放宽前端下载超时到 10 分钟）；`traceId` 只覆盖单进程，没接 OpenTelemetry，因为"一个 jar 跑起来"是产品前提，不能为了链路追踪引入一整套 collector。
+
+---
+
 ## 十一、工程规范
 
 | 项 | 约定 |

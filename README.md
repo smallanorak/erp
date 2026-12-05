@@ -2,6 +2,8 @@
 
 **面向中国中小企业的轻量开源 ERP：进销存 + 往来账 + 经营报表，一条命令跑起来。**
 
+[English](README.en.md) | 简体中文
+
 [![Java](https://img.shields.io/badge/Java-17-blue)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-6db33f)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883)](https://vuejs.org/)
@@ -72,7 +74,61 @@ BASE_URL=http://localhost:8080 python3 scripts/smoke_test.py
 
 只用标准库，Linux / macOS / Windows 行为一致。20 步覆盖：登录 → 主数据 → 采购订单与入库 → 销售订单与出库 → 采购退货 → 仓库调拨 → 发票登记与推荐勾稽 → 经营报表 → 对账单 → Excel 导出 → 系统参数 → 插件扩展点 → 临期预警 → 草稿单 PUT 修改。
 
-后端另有 19 个 JUnit 用例（移动加权平均成本、成本结转、超量出库拦截、保质期推算、**单位折算边界 6 个**、**跨租户隔离 2 个**、**主键精度回归 1 个**、**登录账套定位 3 个**、鉴权与健康检查），`mvn test` 直接跑。多单位的全链路可以用 `scripts/verify_multi_unit.py` 单独验：买 2 吨 → 库存 2000 公斤、金额 6000；卖 0.5 吨 → 库存 1500 公斤。主键精度用 `node scripts/verify_id_precision.mjs` 验——它跑在和浏览器同一套 IEEE754 语义上，比 Python 更有说服力。
+后端另有 28 个 JUnit 用例（移动加权平均成本、成本结转、超量出库拦截、保质期推算、**单位折算边界 6 个**、**跨租户隔离 2 个**、**主键精度回归 1 个**、**登录账套定位 3 个**、**账实一致 4 个**、**并发扣减 1 个**、**链路标识 3 个**、**备份包结构 1 个**、鉴权与健康检查），`mvn test` 直接跑。
+
+其中"账实一致"这一组是专门回答"数字对不对"的：入库后库存金额必须等于流水金额合计、出库红冲后金额要回到出库前、盘亏再冲回不能出现分位误差、多仓金额合计等于入库总额。**这组用例第一次跑就抓到一个真 bug**：红冲如果不带成本，会把库存均价冲成 0（货还在、钱没了），已修。
+
+多单位全链路用 `scripts/verify_multi_unit.py` 单独验：买 2 吨 → 库存 2000 公斤、金额 6000；卖 0.5 吨 → 库存 1500 公斤。主键精度用 `node scripts/verify_id_precision.mjs`（与浏览器同一套 IEEE754 语义）。前端按需引入后要验"页面真能渲染"，先 `npm run build`，再 `python3 scripts/preview_server.py`（起 dist 静态服务，`/api` 反代到 8088），然后 `pwsh scripts/verify-ui.ps1 -BaseUrl http://127.0.0.1:4180`（Edge headless + CDP，断言 KPI 卡、菜单、表格行数与图标都渲染出来，且控制台无 error，顺带刷新截图）；首屏体积用 `python3 scripts/bundle_size.py` 量，当前 **101.3 KB gzip**。
+
+---
+
+## 备份与恢复
+
+ERP 最怕的不是"功能少"，是数据丢了找不回来。所以备份不是文档里的一句话，而是两条能跑的命令：
+
+```bash
+# 备份：登录 → 调管理员接口 → 落盘 → 打印行数快照
+python3 scripts/backup.py --out backups
+
+# 恢复（先停服务！脚本会探测端口，占用中直接拒绝）
+python3 scripts/restore.py --file backups/liteerp-backup-20261205-133656.zip --data-dir data
+python3 scripts/smoke_test.py    # 恢复后必须全绿
+```
+
+备份包里是 `manifest.json`（结构版本 + 11 张关键表的行数）+ 库文件。H2 走数据库自己的 `BACKUP TO`，在线一致、不用停服；MySQL 调 `mysqldump`，没装就直接报错，**不会给你一个"看起来成功"的空包**。界面上「系统设置 → 数据备份」是同一个接口。
+
+恢复演练是实测过的，不是推演：备份时物料 20 行 → 手工加一条 `SENTINEL-001` → 停服恢复 → 哨兵消失、行数回到 20、冒烟 20/20 全绿。旧库不会被直接删，而是改名成 `data.before-restore-<时间戳>` 留着。
+
+---
+
+## 可观测性
+
+用户说"保存很慢"时的第一句话应该是"把页面右下角那串 traceId 发我"，而不是"你重启试试"。
+
+- 每个请求都有 16 位 `traceId`：响应头 `X-Trace-Id`、响应体 `traceId`、日志行前三段统一带上；上游传了 `X-Trace-Id` 就原样复用
+- 超过 1 秒的请求单独打一行 `慢请求`，直接 grep
+- `/actuator/metrics`（`http.server.requests` 含各接口耗时分位）只对管理员开放，未登录返回 401
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/actuator/metrics/http.server.requests
+```
+
+---
+
+## 与同类项目对比
+
+| | **LiteERP** | Odoo | ERPNext | 金蝶精斗云 |
+| --- | --- | --- | --- | --- |
+| 部署方式 | 单个 jar / 一条 compose | Python 全家桶 + PostgreSQL | Docker + MariaDB + Redis | SaaS，数据在厂商 |
+| 首次可用耗时 | 约 2 分钟（H2 零依赖） | 半天起 | 半天到一天 | 分钟级，但要开通与培训 |
+| 内存占用 | 一个 JVM（默认 512 MB 级） | 2 GB+ | 建议 8 GB | 不适用 |
+| 中文原生 | 是（中文界面、中文单据、中国税率） | 需装语言包，中国本地化靠社区 | 中文可用，本地化一般 | 是 |
+| 多租户 | 内建（一套系统服务多个客户） | 企业版特性 | 站点级 | 是 |
+| 二次开发 | Java / Vue，模块边界清晰 | Python，学习曲线平缓但代码量大 | Python + Frappe 框架 | 不开放 |
+| 协议 | MIT（可闭源分发） | LGPL / 企业版 | GPLv3 | 商业订阅 |
+| 明确不做 | 生产制造、财务总账、HR | 什么都有，所以什么都重 | 同左 | 聚焦小微企业 |
+
+一句话：**要一条命令跑起来、看得懂代码、账能对上，选 LiteERP；要全模块开箱即用，接受实施成本，选 Odoo / ERPNext。**
 
 ---
 
@@ -112,7 +168,7 @@ BASE_URL=http://localhost:8080 python3 scripts/smoke_test.py
 | 发票 | **进项/销项发票台账、票单勾稽（部分勾稽、取消勾稽、余额校验）、智能推荐可勾稽单据、差异清单** |
 | 报表 | **老板看板**（赚多少/欠多少/压多少）、**毛利排行**（按客户/物料）、**库存周转天数**、**采购价格趋势**、**四张报表都能导出 Excel（文件内带口径说明）**、**客户/供应商对账单打印** |
 | 打印 | 采购入库单、销售出库单、**对账单** A4 打印，含金额大写与签字栏 |
-| 系统 | 多租户（**在线开通租户、启停、续期**）、JWT 登录、**30 个权限码**的角色授权矩阵（菜单/路由/按钮三级）、用户管理、审计日志、**系统参数**（公司抬头、打印落款、默认仓、临期天数）、**插件扩展点（SPI）** |
+| 系统 | 多租户（**在线开通租户、启停、续期**）、JWT 登录（**多账套可选账套编码**）、**30 个权限码**的角色授权矩阵（菜单/路由/按钮三级）、用户管理、审计日志、**系统参数**（公司抬头、打印落款、默认仓、临期天数）、**插件扩展点（SPI）**、**一键备份（H2 在线 / MySQL mysqldump）**、**全链路 traceId + 管理员指标端点** |
 | 移动端 | `/m` 单页：扫码/输入编码查库存、看临期预警，仓管不用开电脑 |
 
 ---
@@ -121,9 +177,9 @@ BASE_URL=http://localhost:8080 python3 scripts/smoke_test.py
 
 - **后端**：JDK 17 / Spring Boot 3.3 / MyBatis-Plus 3.5 / Flyway / Spring Security + JWT / Apache POI
 - **数据库**：MySQL 8（生产）/ H2 文件库（开发、演示，MySQL 兼容模式）
-- **前端**：Vue 3.5 / Vite 5 / Element Plus / Pinia
+- **前端**：Vue 3.5 / Vite 5 / Element Plus（**按需引入，首屏 101 KB gzip**）/ Pinia
 - **部署**：Docker Compose + Nginx（前端在镜像内构建，不再需要手工拷 dist）
-- **CI**：GitHub Actions —— 后端 `mvn verify` + 前端 `npm run build`，打 tag 时构建镜像并推 GHCR
+- **CI**：GitHub Actions —— 后端 `mvn verify` + 前端 `npm run build` + **起 jar 跑真实接口冒烟与备份校验**，打 tag 时构建镜像并推 GHCR
 
 ---
 
@@ -175,6 +231,7 @@ erp/
 - [更新日志](CHANGELOG.md) —— 每个版本做了什么、修了什么、升级要注意什么
 - [v1.5.0 全景审查](docs/REVIEW-v1.5.0.md) —— 从代码、UI、定价、开源运营九个头逐条挑毛病，问题是真跑了接口才写的
 - [旧库升级演练](docs/UPGRADE-DRILL.md) —— 拿 v1.3.0 的真实库直接升到 v1.5.0 的完整记录与复现命令
+- [English README](README.en.md)
 
 ---
 

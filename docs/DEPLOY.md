@@ -192,7 +192,22 @@ docker compose down -v            # 停止并删除数据（危险）
 
 ## 七、备份与恢复
 
-**备份**（每天凌晨，保留 30 天）：
+### 7.1 内置的一键备份（推荐先跑通这条）
+
+```bash
+# H2 / MySQL 都走同一个接口（仅管理员）
+python3 scripts/backup.py --out backups --base-url http://127.0.0.1:8080
+
+# 恢复：先停服务
+python3 scripts/restore.py --file backups/liteerp-backup-20261205-133656.zip --data-dir data
+python3 scripts/smoke_test.py
+```
+
+包里是 `manifest.json`（结构版本 + 11 张关键表行数）+ 库文件。H2 用 `BACKUP TO`（在线、不停服）；MySQL 需要宿主机有 `mysqldump`，没有就报错——**不会给你一个空包**。界面上「系统设置 → 数据备份」是同一个接口。
+
+恢复脚本会先探测端口：服务在跑直接拒绝执行（H2 不允许热覆盖），旧库改名成 `data.before-restore-<时间戳>` 保留，恢复完再跑冒烟确认。
+
+### 7.2 MySQL 原生 dump（适合进 cron）
 
 ```bash
 mysqldump -h 127.0.0.1 -u liteerp -p'密码' \
@@ -212,11 +227,26 @@ Docker 方式：
 docker exec liteerp-mysql mysqldump -uroot -p'密码' liteerp | gzip > liteerp_$(date +%F).sql.gz
 ```
 
-> 备份不验证等于没备份。每月至少做一次"恢复到测试库 + 登录查数"的演练。
+> 备份不验证等于没备份。每月至少做一次"恢复到测试库 + 跑 `smoke_test.py`"的演练——v1.6.0 的发版过程里这件事是实测过的：备份后手工加一条哨兵数据，恢复后哨兵消失、行数回到备份时、冒烟 20/20。
 
 ---
 
-## 八、升级
+## 八、可观测性
+
+- 每个响应都带 `X-Trace-Id`，响应体里也有 `traceId`；让用户把这串发过来，`grep` 日志即可定位这一次请求的全链路
+- 超过 1 秒的请求会在日志里单独打一行 `慢请求 METHOD URI -> STATUS 1234ms`
+- 管理员可读指标：
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8080/actuator/metrics/http.server.requests
+```
+
+未带令牌访问 `/actuator/metrics` 返回 401；`/actuator/health` 保持公开（给容器健康检查用）。
+
+---
+
+## 九、升级
 
 ```bash
 # 1. 先备份
@@ -229,7 +259,7 @@ docker compose up -d --build server
 
 ---
 
-## 九、常见问题
+## 十、常见问题
 
 **启动报 `Port 8080 was already in use`**
 换端口：`--server.port=8088`，同时改前端代理 `VITE_PROXY_TARGET`。

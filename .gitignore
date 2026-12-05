@@ -55,4 +55,7 @@ logs/
 *.lock.db
 # dev profile 的 H2 文件库落在仓库根的 data/，不进版本库
 /data/
+/data.*/
 /tmp/
+# 备份包 = 整库数据，绝不进版本库
+/backups/

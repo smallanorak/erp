@@ -1,0 +1,169 @@
+# LiteERP
+
+**A lightweight, open-source ERP for small and mid-sized businesses: purchasing, inventory, sales, receivables/payables and management reports — running with one command.**
+
+[简体中文](README.md) | English
+
+[![Java](https://img.shields.io/badge/Java-17-blue)](https://openjdk.org/projects/jdk/17/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-6db33f)](https://spring.io/projects/spring-boot)
+[![Vue](https://img.shields.io/badge/Vue-3.5-42b883)](https://vuejs.org/)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+![Dashboard](docs/screenshots/02-dashboard.png)
+
+---
+
+## Why another ERP?
+
+Odoo needs a Python stack and PostgreSQL. ERPNext wants 8 GB of RAM and a heavy customization lift. SaaS ERPs charge per seat and keep your cost prices on someone else's server.
+
+LiteERP takes the opposite trade-off: **cover the 80% that a 5–50 person trading company actually does every day, and make deployment plus forking as cheap as possible.**
+
+- One Spring Boot process — no microservices to babysit
+- H2 file database for a zero-dependency start; MySQL + one compose file for production
+- Multi-tenant built in (one instance can serve several companies)
+- Every document is traceable: numbers → documents → the person who changed them
+
+---
+
+## Run it in 30 seconds
+
+```bash
+# Backend (H2 file DB at ./data/liteerp.mv.db, survives restarts)
+mvn clean install -DskipTests
+java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+
+# Frontend
+cd erp-web && npm install && npm run dev
+```
+
+Open http://localhost:5173 and sign in with `admin / admin123`. API docs: http://localhost:8080/doc.html
+
+Populate demo data (repeatable):
+
+```bash
+BASE_URL=http://localhost:8080 python3 scripts/seed_demo.py
+```
+
+Production shape:
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+Before going live you **must**: set `JWT_SECRET` (≥32 bytes — the app refuses to start without it), set `LITEERP_ADMIN_PASSWORD` (or let it generate a one-time password and force a change), and change the MySQL root password.
+
+---
+
+## Backup and restore
+
+Losing data is the one failure an ERP cannot recover from, so backup is two commands, not a paragraph in the docs:
+
+```bash
+python3 scripts/backup.py --out backups          # login → admin API → verify manifest → save
+python3 scripts/restore.py --file backups/liteerp-backup-*.zip --data-dir data
+python3 scripts/smoke_test.py                    # must be all green after restore
+```
+
+The archive contains `manifest.json` (schema version + row counts for 11 key tables) plus the database payload. H2 uses `BACKUP TO` (online, no downtime); MySQL shells out to `mysqldump` and **fails loudly** if it is missing instead of handing you an empty "successful" file.
+
+This was drilled, not imagined: back up at 20 materials → add `SENTINEL-001` → stop, restore, start → the sentinel is gone, counts are back, smoke test 20/20. The old database is renamed to `data.before-restore-<timestamp>` rather than deleted.
+
+---
+
+## Observability
+
+Every request carries a 16-character `traceId` in the `X-Trace-Id` header, in the response body, and at the start of every log line. Requests slower than one second get their own `慢请求` warning line. `/actuator/metrics` (including per-endpoint latency percentiles) is admin-only.
+
+When a user says "saving is slow", the first question is "send me that traceId", not "have you tried restarting".
+
+---
+
+## How it compares
+
+| | **LiteERP** | Odoo | ERPNext | Kingdee Jingdouyun |
+| --- | --- | --- | --- | --- |
+| Deployment | one jar / one compose file | Python stack + PostgreSQL | Docker + MariaDB + Redis | SaaS only |
+| Time to first use | ~2 minutes (zero-dependency H2) | half a day+ | half a day to a day | minutes, but onboarding required |
+| Memory | one JVM (~512 MB) | 2 GB+ | 8 GB recommended | n/a |
+| Native Chinese | yes (UI, documents, Chinese tax rates) | language pack + community localization | usable, weak localization | yes |
+| Multi-tenant | built in | enterprise edition | site-level | yes |
+| Customization | Java / Vue, clear module boundaries | Python, large codebase | Python + Frappe | closed |
+| License | MIT (closed-source forks allowed) | LGPL / Enterprise | GPLv3 | commercial |
+| Deliberately out of scope | manufacturing, GL, HR | everything, therefore heavy | same | focused on micro-business |
+
+**Pick LiteERP if you want one command, readable code, and numbers that reconcile. Pick Odoo/ERPNext if you need every module out of the box and can afford the implementation.**
+
+---
+
+## Screenshots
+
+| Reports (margin / turnover / price trend) | Invoice ledger with matching |
+| --- | --- |
+| ![Reports](docs/screenshots/03-reports.png) | ![Invoices](docs/screenshots/04-invoices.png) |
+
+| Batch balances and expiry | Stock balances |
+| --- | --- |
+| ![Batches](docs/screenshots/05-batches.png) | ![Stocks](docs/screenshots/06-stocks.png) |
+
+---
+
+## What is implemented
+
+| Area | Capability |
+| --- | --- |
+| Master data | Materials (code, spec, tax rate, shelf life, batch flag, **primary + secondary UoM with conversion rate**), customers, suppliers, warehouses, units; Excel import/template with all-or-nothing validation and row numbers |
+| Purchasing | Purchase orders (draft/confirm/close/void, **can order in secondary UoM**), receipts (partial, over-receipt guard, production date), **purchase returns** (per line, over-return guard, red-letter payable) |
+| Sales | Sales orders, shipments (over-shipment guard, automatic cost transfer, **secondary UoM ordering**), **sales returns** (restock at original cost, red-letter receivable), reversal of confirmed shipments |
+| Inventory | Warehouse × material balances, movement ledger, moving weighted average cost, low-stock warnings, opening balance import, stock adjustments, **warehouse transfers** (cost conserved), **Excel export for stock/ledger/batches/AR-AP** |
+| Batch and expiry | Batch-managed materials, batch number on every movement, batch balance aggregated from the ledger (so batch and stock books cannot disagree); **expiry computed from production date + shelf life**, near-expiry and expired warnings on page, API and mobile |
+| Tax | Documents store amount, net amount and tax amount; per-material tax rate (13% default); AR/AP and invoice ledgers share the same basis |
+| AR/AP | Receivables/payables ledger (with opening import), four-bucket aging, per-partner summary, settlements, line-by-line write-off and un-write-off |
+| Invoices | Input/output invoice ledger, **invoice-document matching (partial, unmatch, balance checks), smart suggestions, discrepancy list** |
+| Reports | Owner dashboard, margin ranking by customer/material, inventory turnover days, purchase price trend, **Excel export for all four reports (with the calculation basis written inside the file)**, customer/supplier statements |
+| Printing | A4 templates for receipts, shipments and statements, with amount-in-words and signature blocks |
+| System | Multi-tenant provisioning/suspension/renewal, JWT login (**optional tenant code for multi-tenant logins**), 30 permission codes with menu/route/button levels, user management, audit log, system settings, **plugin SPI**, **one-click backup**, **traceId + admin metrics** |
+| Mobile | `/m`: scan or type a code to check stock and near-expiry items |
+
+---
+
+## Numbers you can audit
+
+Every number in the UI has a stated algorithm — that matters more than a nice-looking number:
+
+- **Inventory cost**: moving weighted average. Receipts recompute `(old value + incoming value) / (old qty + incoming qty)`; issues are costed at the current average.
+- **Gross margin**: confirmed shipments minus confirmed sales returns, minus cost of goods shipped. Undelivered orders excluded.
+- **Turnover days**: ending inventory value ÷ average daily cost of goods shipped over the range.
+- **Statement**: ending = opening + period activity − period payments. If those three do not reconcile, the books are wrong.
+- **Batch balance**: no batch-balance table — it is aggregated from the movement ledger, so it cannot drift.
+- **Multi-UoM**: stock, cost and reports are always in the primary unit; secondary units exist only at data entry.
+
+---
+
+## Tech stack
+
+- **Backend**: JDK 17, Spring Boot 3.3, MyBatis-Plus 3.5, Flyway, Spring Security + JWT, Apache POI
+- **Database**: MySQL 8 (production) / H2 file database (dev and demo, MySQL compatibility mode)
+- **Frontend**: Vue 3.5, Vite 5, Element Plus (on-demand imports, **101 KB gzip first load**), Pinia
+- **Deploy**: Docker Compose + Nginx
+- **CI**: GitHub Actions — `mvn verify`, frontend build, **boots the jar and runs real HTTP smoke tests plus a backup check**, builds and pushes the image on tags
+
+## Verification
+
+```bash
+mvn test                                        # 28 JUnit cases
+python3 scripts/smoke_test.py                   # 20-step end-to-end over HTTP
+python3 scripts/verify_multi_unit.py            # 2 t in → 2000 kg, 0.5 t out → 1500 kg
+node scripts/verify_id_precision.mjs            # snowflake IDs survive JSON.parse
+python3 scripts/preview_server.py             # serve dist, proxy /api -> 8088
+pwsh scripts/verify-ui.ps1 -BaseUrl http://127.0.0.1:4180   # headless UI check: cards, menus, table rows, zero console errors
+python3 scripts/bundle_size.py                  # first-load gzip must stay under 150 KB
+```
+
+The "numbers reconcile" test group earned its keep on day one: it caught a real bug where reversing a shipment without an explicit cost silently zeroed the inventory average cost (goods still there, value gone). Fixed and covered.
+
+---
+
+## License
+
+[MIT](LICENSE). Commercial use, modification and closed-source distribution are allowed; keep the copyright notice.

@@ -22,6 +22,10 @@ public class Result<T> implements Serializable {
     @Schema(description = "业务数据")
     private T data;
 
+    /** 链路标识：报错时让用户把这串发过来，就能直接定位日志。 */
+    @Schema(description = "链路标识")
+    private String traceId;
+
     public static <T> Result<T> ok() {
         return ok(null);
     }
@@ -31,6 +35,7 @@ public class Result<T> implements Serializable {
         r.code = 0;
         r.msg = "ok";
         r.data = data;
+        r.traceId = com.liteerp.common.context.TraceContext.get();
         return r;
     }
 
@@ -38,6 +43,7 @@ public class Result<T> implements Serializable {
         Result<T> r = new Result<>();
         r.code = code;
         r.msg = msg;
+        r.traceId = com.liteerp.common.context.TraceContext.get();
         return r;
     }
 
