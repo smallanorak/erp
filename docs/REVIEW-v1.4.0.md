@@ -162,7 +162,7 @@
 | 界面截图 | `pwsh scripts/screenshot.ps1` | 8 张，`docs/screenshots/` |
 | 发布 | `git push` + tag + Release | [v1.4.0](https://github.com/smallanorak/erp/releases/tag/v1.4.0)，jar 已上传 71.5MB |
 
-**未验证项（必须说清）**：Docker 镜像与 compose 未在本机实跑（本机无 Docker），`Dockerfile.web` 与 CI 的镜像构建只经过静态检查，首次 `docker compose up --build` 需要人工确认一次。
+**未验证项（必须说清）**：Docker 镜像与 compose **未实跑**——`Dockerfile.web`、`docker-compose.yml` 与 CI 的镜像构建只经过静态检查，首次 `docker compose up --build` 需要人工确认一次（预计问题集中在 nginx 反代与镜像内时区）。
 
 ---
 
