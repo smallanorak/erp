@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # spotless 的 ratchet 要与 origin/main 比对，浅克隆拿不到基线
+          fetch-depth: 0
 
       - name: 安装 JDK 17
         uses: actions/setup-java@v4
@@ -24,6 +27,9 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
+
+      - name: 格式检查（只查本次改动的文件）
+        run: mvn -B spotless:check
 
       - name: 编译 + 单元测试
         run: mvn -B verify

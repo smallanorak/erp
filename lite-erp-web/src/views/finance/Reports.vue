@@ -23,6 +23,56 @@
 
     <div class="card" style="margin-top: 16px">
       <el-tabs v-model="tab">
+        <el-tab-pane label="今日" name="today">
+          <div class="today-grid">
+            <div class="today-item">
+              <div class="today-label">今日销售额</div>
+              <div class="today-value">¥ {{ money(today.salesAmount) }}</div>
+              <div class="today-sub">{{ today.salesDocCount || 0 }} 张出库单</div>
+            </div>
+            <div class="today-item">
+              <div class="today-label">今日毛利</div>
+              <div class="today-value" :class="Number(today.grossProfit) < 0 ? 'warn-text' : ''">
+                ¥ {{ money(today.grossProfit) }}
+              </div>
+              <div class="today-sub">毛利率 {{ today.grossRate ?? 0 }}%</div>
+            </div>
+            <div class="today-item">
+              <div class="today-label">今日入库</div>
+              <div class="today-value">¥ {{ money(today.purchaseAmount) }}</div>
+              <div class="today-sub">{{ today.purchaseDocCount || 0 }} 张入库单</div>
+            </div>
+          </div>
+
+          <h4 class="today-h">逾期应收金额最大的三笔</h4>
+          <el-table :data="overdueTop" border size="small" empty-text="没有逾期应收，账期都还在">
+            <el-table-column prop="partnerName" label="往来单位" min-width="180" show-overflow-tooltip />
+            <el-table-column prop="docNo" label="单号" width="170" show-overflow-tooltip />
+            <el-table-column prop="dueDate" label="到期日" width="120" />
+            <el-table-column label="逾期天数" width="110" align="right">
+              <template #default="{ row }">
+                <span class="warn-text">{{ row.overdueDays }} 天</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="未结余额" width="150" align="right">
+              <template #default="{ row }">{{ money(row.balance) }}</template>
+            </el-table-column>
+          </el-table>
+
+          <h4 class="today-h">30 天内到期批次</h4>
+          <el-table :data="expiringTop" border size="small" empty-text="没有临期批次">
+            <el-table-column prop="materialName" label="物料" min-width="180" show-overflow-tooltip />
+            <el-table-column prop="batchNo" label="批次" width="160" show-overflow-tooltip />
+            <el-table-column prop="expiryDate" label="到期日" width="120" />
+            <el-table-column label="剩余天数" width="110" align="right">
+              <template #default="{ row }">
+                <span :class="Number(row.shelfDays) <= 7 ? 'warn-text' : ''">{{ row.shelfDays }} 天</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="qty" label="数量" width="110" align="right" />
+          </el-table>
+        </el-tab-pane>
+
         <el-tab-pane label="毛利排行" name="gross">
           <el-radio-group v-model="groupBy" size="small" @change="loadGross" style="margin-bottom: 10px">
             <el-radio-button label="customer">按客户</el-radio-button>
@@ -181,14 +231,18 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { reportApi, exportApi } from '../../api'
+import { reportApi, exportApi, financeApi, inventoryApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 
 const userStore = useUserStore()
 const can = (code) => userStore.can(code)
 
 const range = ref(defaultRange())
-const tab = ref('gross')
+/** 默认落在「今日」：打开报表第一眼要知道今天卖了多少、谁欠钱没还 */
+const tab = ref('today')
+const today = ref({})
+const overdueTop = ref([])
+const expiringTop = ref([])
 const groupBy = ref('customer')
 const overview = ref({})
 const grossRows = ref([])
@@ -295,8 +349,30 @@ async function loadTrend() {
 async function loadAging() {
   aging.value = (await reportApi.inventoryAging()) || { buckets: [], rows: [], unmatchedQty: 0 }
 }
+async function loadToday() {
+  const day = iso(new Date())
+  const [o, arap, batches] = await Promise.all([
+    reportApi.overview({ startDate: day, endDate: day }),
+    financeApi.arap({ type: 'AR', status: 'OPEN', page: 1, size: 100 }),
+    inventoryApi.expiring(30)
+  ])
+  today.value = o || {}
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  overdueTop.value = (arap?.records || [])
+    .filter((r) => r.dueDate && Number(r.balance) > 0)
+    .map((r) => ({
+      ...r,
+      overdueDays: Math.floor((startOfToday - new Date(`${r.dueDate}T00:00:00`).getTime()) / 86400000)
+    }))
+    .filter((r) => r.overdueDays > 0)
+    .sort((a, b) => Number(b.balance) - Number(a.balance))
+    .slice(0, 3)
+  expiringTop.value = (batches || []).slice(0, 3)
+}
+
 async function loadAll() {
-  await Promise.all([loadOverview(), loadGross(), loadTurnover(), loadPrice(), loadTrend(), loadAging()])
+  await Promise.all([loadToday(), loadOverview(), loadGross(), loadTurnover(), loadPrice(), loadTrend(), loadAging()])
 }
 
 /** 导出跟着当前 tab 走：看的是哪张表，导出的就是哪张，不用再选一次 */
@@ -304,6 +380,9 @@ async function exportCurrent() {
   const p = params()
   if (tab.value === 'gross') {
     await exportApi.grossProfit({ ...p, groupBy: groupBy.value })
+  } else if (tab.value === 'today') {
+    const day = iso(new Date())
+    await exportApi.overview({ startDate: day, endDate: day })
   } else if (tab.value === 'turnover') {
     await exportApi.turnover(p)
   } else if (tab.value === 'price') {
@@ -333,6 +412,20 @@ onMounted(loadAll)
 .kpi-value { font-size: 24px; font-weight: 600; margin: 6px 0 4px; }
 .kpi-sub { color: #9ca3af; font-size: 12px; }
 .warn-text { color: #e6a23c; font-weight: 600; }
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.today-item {
+  padding: 14px 16px;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+.today-label { color: #6b7280; font-size: 13px; }
+.today-value { font-size: 22px; font-weight: 600; margin: 6px 0 2px; }
+.today-sub { color: #9ca3af; font-size: 12px; }
+.today-h { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
 .aging-note {
   margin-top: 10px;
   padding: 8px 12px;

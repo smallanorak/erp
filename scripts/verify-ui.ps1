@@ -174,6 +174,13 @@ try {
     Start-Sleep -Seconds 6
     $tabs = Eval 'JSON.stringify([...document.querySelectorAll(".el-tabs__item")].map(t => t.innerText.trim()))'
     Write-Host "  报表页签: $tabs"
+    if ($tabs -notmatch '今日') { $errors.Add("报表页缺少今日页签: $tabs") }
+    $today = Eval 'JSON.stringify({ active: (document.querySelector(".el-tabs__item.is-active") || {}).innerText, sales: document.body.innerText.includes("今日销售额"), overdue: document.body.innerText.includes("逾期应收金额最大的三笔"), expiring: document.body.innerText.includes("30 天内到期批次") })'
+    Write-Host "  今日视角: $today"
+    if ($today -notmatch '"sales":true') { $errors.Add("今日页签没有今日销售额: $today") }
+    if ($today -notmatch '"overdue":true') { $errors.Add("今日页签缺少逾期应收 Top3: $today") }
+    if ($today -notmatch '"expiring":true') { $errors.Add("今日页签缺少临期批次: $today") }
+    Shot '16-reports-today'
     if ($tabs -notmatch '库龄分析') { $errors.Add("报表页缺少库龄分析页签: $tabs") }
     if ($tabs -notmatch '月度趋势') { $errors.Add("报表页缺少月度趋势页签: $tabs") }
 
@@ -201,7 +208,26 @@ try {
     Write-Host "  设置: $settings"
     if ($settings -notmatch '"backup":true') { $errors.Add("系统设置页缺少备份入口: $settings") }
     if ($settings -notmatch '"digest":true') { $errors.Add("系统设置页缺少经营日报推送入口: $settings") }
+    $latest = Eval 'document.body.innerText.includes("最近一次")'
+    Write-Host "  最近备份提示: $latest"
+    if ($latest -ne 'true') { $errors.Add("设置页没有显示最近一次备份时间") }
     Shot '12-backup'
+
+    # 4b) 移动端：库存 / 收货 / 发货三个页签，收货发货要能查到草稿单
+    Eval "location.hash = '#/m'" | Out-Null
+    Start-Sleep -Seconds 5
+    $mobile = Eval 'JSON.stringify({ tabs: [...document.querySelectorAll(".m-tab, .mobile-tab, [class*=tab]")].map(t => t.innerText.trim()).filter(t => ["库存","收货","发货"].includes(t)), body: document.body.innerText.slice(0, 200) })'
+    Write-Host "  移动端: $mobile"
+    if ($mobile -notmatch '库存') { $errors.Add("移动端没有渲染出来: $mobile") }
+    Shot '17-mobile'
+
+    # 切到收货页签：要出现搜索框与查询按钮，说明是可操作页而不是只读列表
+    $recv = Eval '(() => { const t = [...document.querySelectorAll("button, .m-tab, [class*=tab]")].find(x => x.innerText.trim() === "收货"); if (!t) return "no-tab"; t.click(); return "clicked" })()'
+    Start-Sleep -Seconds 2
+    $recvState = Eval 'JSON.stringify({ clicked: true, input: document.querySelectorAll("input").length, hasBtn: document.body.innerText.includes("查询"), hint: document.body.innerText.includes("单号") || document.body.innerText.includes("往来单位") })'
+    Write-Host "  移动收货: $recv / $recvState"
+    if ($recv -ne 'clicked') { $errors.Add("移动端点不到收货页签: $recv") }
+    if ($recvState -notmatch '"hasBtn":true') { $errors.Add("收货页签没有查询按钮: $recvState") }
 
     if ($errors.Count -gt 0) {
         Write-Host "失败 $($errors.Count) 项："

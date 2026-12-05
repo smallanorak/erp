@@ -60,4 +60,17 @@ public class PluginRegistry {
             }
         }
     }
+
+    public void publishPolicyBreached(PolicyEvent event) {
+        for (ErpPlugin plugin : plugins) {
+            if (!plugin.enabled()) {
+                continue;
+            }
+            try {
+                plugin.onPolicyBreached(event);
+            } catch (RuntimeException e) {
+                log.error("插件 {} 处理越线放行事件失败 docNo={}：{}", plugin.name(), event.docNo(), e.getMessage(), e);
+            }
+        }
+    }
 }

@@ -37,6 +37,7 @@
         下载备份包
       </el-button>
       <span class="muted" style="margin-left: 12px">只有管理员能下载：包里等同整库数据</span>
+      <div v-if="isAdmin" class="backup-latest">{{ latestBackupText }}</div>
     </div>
 
     <div class="card" style="margin-top: 16px">
@@ -125,6 +126,7 @@ const previewing = ref(false)
 const testing = ref(false)
 const digestVisible = ref(false)
 const digestText = ref('')
+const latestBackup = ref(null)
 
 async function load() {
   const values = await settingApi.all()
@@ -132,7 +134,19 @@ async function load() {
     form[key] = key === 'inventory.expiryWarnDays' ? Number(values[key]) : values[key]
   })
   plugins.value = (await settingApi.plugins()) || []
+  if (isAdmin.value) {
+    latestBackup.value = await systemApi.backupLatest()
+  }
 }
+
+const latestBackupText = computed(() => {
+  const info = latestBackup.value
+  if (!info || !info.found) {
+    return '服务器上还没有备份包。用 scripts/backup.py 放到 backups/ 目录后，这里会显示时间。'
+  }
+  const mb = (info.sizeBytes / 1024 / 1024).toFixed(1)
+  return `最近一次：${info.modifiedAt?.replace('T', ' ').slice(0, 16)} · ${mb} MB · ${info.fileName}`
+})
 
 async function save() {
   saving.value = true
@@ -216,5 +230,11 @@ async function downloadBackup() {
   line-height: 1.8;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.backup-latest {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #6b7280;
 }
 </style>

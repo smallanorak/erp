@@ -1,5 +1,6 @@
 package com.liteerp.backup;
 
+import com.liteerp.common.api.Result;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -9,6 +10,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 /**
  * 备份出口。只给管理员：包里是整库数据，等同账号密码。
@@ -20,6 +23,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class BackupController {
 
     private final BackupService backupService;
+
+    /** 最近一次落盘的备份包信息，用于在设置页提示"上次备份是什么时候"。 */
+    @GetMapping("/latest")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Result<Map<String, Object>> latest() {
+        return Result.ok(backupService.latestOnDisk());
+    }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")

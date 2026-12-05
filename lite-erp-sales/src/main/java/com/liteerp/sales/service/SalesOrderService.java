@@ -7,6 +7,8 @@ import com.liteerp.common.api.PageResult;
 import com.liteerp.common.enums.DocStatus;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
+import com.liteerp.common.plugin.PluginRegistry;
+import com.liteerp.common.plugin.PolicyEvent;
 import com.liteerp.common.util.DocNoGenerator;
 import com.liteerp.common.util.Units;
 import com.liteerp.finance.entity.FinArAp;
@@ -56,6 +58,7 @@ public class SalesOrderService {
     private final FinArApMapper arApMapper;
     private final DocNoGenerator docNoGenerator;
     private final JdbcTemplate jdbcTemplate;
+    private final PluginRegistry pluginRegistry;
 
     /** 客户信用快照：额度、已占用（未结应收）、可用余额。订单页拿它给销售员看。 */
     public record CreditSnapshot(Long customerId, String customerName, BigDecimal creditLimit,
@@ -222,6 +225,7 @@ public class SalesOrderService {
 
         BigDecimal total = BigDecimal.ZERO;
         List<SalOrderItem> items = new java.util.ArrayList<>();
+        List<PolicyEvent> floorBreaches = new java.util.ArrayList<>();
         for (SalesOrderRequest.Item row : request.getItems()) {
             if (row.getQty() == null || row.getQty().signum() <= 0) {
                 throw BizException.of(ErrorCode.PARAM_ERROR, "销售数量必须大于 0");
@@ -250,12 +254,17 @@ public class SalesOrderService {
 
             // 最低售价闸门：按主单位口径比较，避免"按吨录入"和"按公斤限价"对不上
             BigDecimal floor = nvl(material.getMinPrice());
-            if (floor.signum() > 0 && item.getPrice().compareTo(floor) < 0 && !hasAuthority("sal:price-override")) {
-                throw BizException.of(ErrorCode.SAL_PRICE_BELOW_FLOOR, String.format(
-                        "物料 %s（%s）报价 %s 低于最低售价 %s，需要审批放行",
-                        material.getName(), material.getCode(),
-                        item.getPrice().stripTrailingZeros().toPlainString(),
-                        floor.stripTrailingZeros().toPlainString()));
+            if (floor.signum() > 0 && item.getPrice().compareTo(floor) < 0) {
+                if (!hasAuthority("sal:price-override")) {
+                    throw BizException.of(ErrorCode.SAL_PRICE_BELOW_FLOOR, String.format(
+                            "物料 %s（%s）报价 %s 低于最低售价 %s，需要审批放行",
+                            material.getName(), material.getCode(),
+                            item.getPrice().stripTrailingZeros().toPlainString(),
+                            floor.stripTrailingZeros().toPlainString()));
+                }
+                // 放行也是一条业务事实：留给插件记审批、推提醒
+                floorBreaches.add(new PolicyEvent("FLOOR_OVERRIDE", null, order.getCustomerId(),
+                        order.getCustomerName(), item.getPrice(), floor));
             }
             item.setRemark(row.getRemark());
             items.add(item);
@@ -271,6 +280,11 @@ public class SalesOrderService {
         for (SalOrderItem item : items) {
             item.setOrderId(order.getId());
             itemMapper.insert(item);
+        }
+        // 单号在插入后才生成，事件放到这里发，插件拿到的是一条完整记录
+        for (PolicyEvent breach : floorBreaches) {
+            pluginRegistry.publishPolicyBreached(new PolicyEvent(breach.kind(), order.getDocNo(),
+                    breach.partnerId(), breach.partnerName(), breach.amount(), breach.limit()));
         }
         return order.getId();
     }
@@ -296,14 +310,18 @@ public class SalesOrderService {
             if (limit.signum() > 0) {
                 BigDecimal used = outstandingOf(customer.getId());
                 BigDecimal amount = nvl(order.getTotalAmount());
-                if (used.add(amount).compareTo(limit) > 0 && !hasAuthority("sal:credit-override")) {
-                    throw BizException.of(ErrorCode.SAL_CREDIT_EXCEED, String.format(
-                            "客户 %s 信用额度 %s，已占用 %s，本单 %s，超出 %s；需要审批放行",
-                            customer.getName(),
-                            limit.stripTrailingZeros().toPlainString(),
-                            used.stripTrailingZeros().toPlainString(),
-                            amount.stripTrailingZeros().toPlainString(),
-                            used.add(amount).subtract(limit).stripTrailingZeros().toPlainString()));
+                if (used.add(amount).compareTo(limit) > 0) {
+                    if (!hasAuthority("sal:credit-override")) {
+                        throw BizException.of(ErrorCode.SAL_CREDIT_EXCEED, String.format(
+                                "客户 %s 信用额度 %s，已占用 %s，本单 %s，超出 %s；需要审批放行",
+                                customer.getName(),
+                                limit.stripTrailingZeros().toPlainString(),
+                                used.stripTrailingZeros().toPlainString(),
+                                amount.stripTrailingZeros().toPlainString(),
+                                used.add(amount).subtract(limit).stripTrailingZeros().toPlainString()));
+                    }
+                    pluginRegistry.publishPolicyBreached(new PolicyEvent("CREDIT_OVERRIDE", order.getDocNo(),
+                            customer.getId(), customer.getName(), amount, limit));
                 }
             }
         }

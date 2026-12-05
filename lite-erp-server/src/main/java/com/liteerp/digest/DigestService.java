@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.finance.service.ReportService;
+import com.liteerp.inventory.service.InventoryService;
 import com.liteerp.system.service.SysSettingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +20,7 @@ import java.net.http.HttpResponse;
 import java.text.DecimalFormat;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,7 @@ public class DigestService {
     private static final DecimalFormat RATE = new DecimalFormat("0.00");
 
     private final ReportService reportService;
+    private final InventoryService inventoryService;
     private final SysSettingService settingService;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -102,9 +105,79 @@ public class DigestService {
                 .append(money(overview.get("overdueReceivable"))).append(" 元\n\n");
         sb.append("> 应付余额 ").append(money(overview.get("payable"))).append(" 元，库存结存 ")
                 .append(money(overview.get("stockAmount"))).append(" 元\n\n");
+
+        List<Map<String, Object>> overdue = overdueReceivables();
+        sb.append("### 今日待办\n\n");
+        if (overdue.isEmpty()) {
+            sb.append("- 逾期应收：无\n");
+        } else {
+            sb.append("- 逾期应收（未结余额最大的 ").append(overdue.size()).append(" 笔）\n");
+            for (Map<String, Object> row : overdue) {
+                sb.append("  - ").append(row.get("partnerName")).append(' ')
+                        .append(money(row.get("balance"))).append(" 元，逾期 ")
+                        .append(row.get("overdueDays")).append(" 天\n");
+            }
+        }
+
+        List<Map<String, Object>> expiring = expiringBatches();
+        if (expiring.isEmpty()) {
+            sb.append("- 临期批次：30 天内无\n\n");
+        } else {
+            sb.append("- 临期批次（30 天内到期）\n");
+            for (Map<String, Object> row : expiring) {
+                Object days = row.get("shelfDays");
+                sb.append("  - ").append(row.get("materialName")).append(" 批次 ")
+                        .append(row.get("batchNo") == null ? "-" : row.get("batchNo"))
+                        .append('，')
+                        .append(days == null ? "无保质期" : (intOf(days) < 0 ? "已过期" : "剩 " + days + " 天"))
+                        .append('\n');
+            }
+            sb.append('\n');
+        }
+
         sb.append("数据口径：按业务日期统计，仅含已确认单据；毛利 = 销售额 - 出库成本，");
         sb.append("按移动平均成本计价。");
         return sb.toString();
+    }
+
+    /** 逾期应收 Top3：余额降序，按月结习惯先催大的。 */
+    private List<Map<String, Object>> overdueReceivables() {
+        Long tenantId = com.liteerp.common.context.TenantContext.getTenantId();
+        if (tenantId == null) {
+            return List.of();
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                select partner_name, balance, due_date
+                from fin_ar_ap
+                where tenant_id = ? and type = 'AR' and deleted = 0
+                  and status not in ('SETTLED','REVERSED')
+                  and due_date < ?
+                  and balance > 0
+                order by balance desc
+                limit 3
+                """, tenantId, LocalDate.now());
+        List<Map<String, Object>> result = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("partnerName", row.get("partner_name"));
+            item.put("balance", row.get("balance"));
+            Object due = row.get("due_date");
+            long overdueDays = 0;
+            if (due instanceof java.sql.Date date) {
+                overdueDays = java.time.temporal.ChronoUnit.DAYS.between(date.toLocalDate(), LocalDate.now());
+            } else if (due instanceof LocalDate date) {
+                overdueDays = java.time.temporal.ChronoUnit.DAYS.between(date, LocalDate.now());
+            }
+            item.put("overdueDays", overdueDays);
+            result.add(item);
+        }
+        return result;
+    }
+
+    /** 30 天内临期（含已过期）批次 Top3，按剩余天数升序。 */
+    private List<Map<String, Object>> expiringBatches() {
+        List<Map<String, Object>> rows = inventoryService.expiringBatches(30);
+        return rows.size() <= 3 ? rows : rows.subList(0, 3);
     }
 
     /** 按渠道拼装请求体并发送；HTTP 非 2xx 或平台返回 errcode 非 0 都算失败。 */

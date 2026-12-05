@@ -24,6 +24,19 @@ LiteERP covers the purchase–inventory–sales–AR/AP workflow of 5–50 perso
 - Multi-tenant built in (one instance can serve several companies)
 - Documents, ledger entries and the acting user are mutually traceable
 
+### Who it fits
+
+- 20–200 person trading, wholesale or light-manufacturing companies with a warehouse, customer payment terms and batch or expiry tracking
+- Teams that want to own their data: private deployment, modify the code, no per-seat pricing
+- Scenarios that need "enough" rather than "everything" — a codebase one person can maintain
+
+### Who it does not fit
+
+- Factories that need manufacturing (BOM, work orders, routing) — not included, and forcing it will corrupt inventory
+- Companies that need a general ledger, balance sheet and income statement — LiteERP stops at AR/AP and management reporting
+- Groups requiring consolidated multi-entity reporting
+- Teams that expect zero command line — you still install JDK 17 or run one compose file
+
 ---
 
 ## Quick start
@@ -69,6 +82,25 @@ The archive contains `manifest.json` (schema version and row counts for 11 key t
 
 Restore drill result: 20 materials at backup time, one `SENTINEL-001` record added, service stopped and restored; the sentinel is gone, row counts return to 20 and the smoke test passes. The old database is renamed to `data.before-restore-<timestamp>` rather than deleted.
 
+The settings page also shows the timestamp and size of the newest archive found in `backups/`. Backup failures are usually silent — the real risk is nobody noticing that it stopped running three weeks ago.
+
+---
+
+## Upgrading
+
+Flyway migrations run at startup; no manual SQL, but keep this order:
+
+```bash
+python3 scripts/backup.py --out backups        # 1. back up with the OLD version
+java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=prod   # 2. swap jar, start
+python3 scripts/smoke_test.py                  # 3. verify a full loop after startup
+```
+
+- An applied migration file cannot be edited, not even a comment — a checksum mismatch aborts startup. Add a new `V*.sql` instead.
+- Upgrades do not backfill data: existing documents get no batch numbers, historical costs are not recalculated.
+- Rollback means restoring the backup; there is no undo script.
+- A full drill on a real database is recorded in [docs/UPGRADE-DRILL.md](docs/UPGRADE-DRILL.md).
+
 ---
 
 ## Observability
@@ -76,6 +108,8 @@ Restore drill result: 20 materials at backup time, one `SENTINEL-001` record add
 Every request carries a 16-character `traceId` in the `X-Trace-Id` header, in the response body, and at the start of every log line. Requests slower than one second get their own `慢请求` warning line. `/actuator/metrics` (including per-endpoint latency percentiles) is admin-only.
 
 To diagnose slow save operations, start from the `traceId`: it is shown at the bottom-right of the page and matches the `X-Trace-Id` header, response body and log line.
+
+For container or load-balancer probes, `GET /actuator/health` is whitelisted and needs no token; it returns `{"status":"UP"}` without exposing database details. Metric definitions (in Chinese) are documented in [docs/METRICS.md](docs/METRICS.md).
 
 ---
 

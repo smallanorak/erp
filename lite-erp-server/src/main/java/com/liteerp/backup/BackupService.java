@@ -14,8 +14,11 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,6 +92,38 @@ public class BackupService {
 
     private static boolean isZip(byte[] bytes) {
         return bytes.length > 1 && bytes[0] == 'P' && bytes[1] == 'K';
+    }
+
+    /**
+     * 最近一次落盘的备份包（由 scripts/backup.py 写到仓库根的 backups/）。
+     *
+     * <p>页面上能看见"上次备份是什么时候"，比多一个下载按钮更有用——
+     * 备份最怕的不是失败，是没人发现它已经三周没跑了。</p>
+     */
+    public Map<String, Object> latestOnDisk() {
+        Path dir = Path.of("backups");
+        if (!Files.isDirectory(dir)) {
+            return Map.of("found", false);
+        }
+        try (var stream = Files.list(dir)) {
+            Path newest = stream
+                    .filter(p -> p.getFileName().toString().startsWith("liteerp-backup-"))
+                    .filter(p -> p.getFileName().toString().endsWith(".zip"))
+                    .max(Comparator.comparing(p -> p.toFile().lastModified()))
+                    .orElse(null);
+            if (newest == null) {
+                return Map.of("found", false);
+            }
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("found", true);
+            info.put("fileName", newest.getFileName().toString());
+            info.put("sizeBytes", Files.size(newest));
+            info.put("modifiedAt", LocalDateTime.ofInstant(
+                    Instant.ofEpochMilli(newest.toFile().lastModified()), ZoneId.systemDefault()).toString());
+            return info;
+        } catch (IOException e) {
+            return Map.of("found", false, "error", e.getMessage());
+        }
     }
 
     private Map<String, Object> buildManifest() {

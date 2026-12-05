@@ -605,6 +605,8 @@ POST /api/inv/adjustments/{id}/reverse   # 仅 CONFIRMED → REVERSED，反向�
 public interface ErpPlugin {
     String name();
     default void onDocumentConfirmed(DocumentEvent event) {}
+    default void onDocumentReversed(DocumentEvent event) {}
+    default void onPolicyBreached(PolicyEvent event) {}
 }
 
 public final class DocumentEvent {
@@ -615,6 +617,8 @@ public final class DocumentEvent {
 采购入库、销售出库、调拨、采购退货、销售退货在 `confirm` 末尾调用 `PluginRegistry.publishConfirmed(event)`。插件实现声明为 Spring Bean 即被自动收集，`GET /api/system/plugins` 列出已加载插件名。
 
 约束：**事件只在事务提交后消费**，插件抛异常不得回滚主业务（当前实现为捕获后记日志）。这条约束的意思是：插件是"通知"，不是"业务校验"，校验请写在 Service 里。
+
+`PolicyEvent` 只在规则**被放行**时发：信用超额、报价低于限价，管理员用 `sal:credit-override` / `sal:price-override` 放过去的那一下。拦截不需要通知，放行才需要——那是有人做了决定，外部审批流应当留痕。
 
 ### 10.2 已预留
 

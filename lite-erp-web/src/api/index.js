@@ -249,5 +249,6 @@ export const systemApi = {
   saveRolePermissions: (id, permissionIds) =>
     request.put(`/system/roles/${id}/permissions`, permissionIds),
   // 备份是整库数据，响应体是二进制包，必须走 blob
-  backup: () => request.get('/system/backup', { responseType: 'blob', timeout: 600000 })
+  backup: () => request.get('/system/backup', { responseType: 'blob', timeout: 600000 }),
+  backupLatest: () => request.get('/system/backup/latest')
 }

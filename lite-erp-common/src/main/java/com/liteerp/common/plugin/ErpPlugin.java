@@ -32,4 +32,12 @@ public interface ErpPlugin {
     /** 单据红冲之后触发 */
     default void onDocumentReversed(DocumentEvent event) {
     }
+
+    /**
+     * 业务规则越线且被放行之后触发（信用超额、低于限价）。
+     *
+     * <p>拦截本身不需要通知；被放行才需要——那是有人做了决定。</p>
+     */
+    default void onPolicyBreached(PolicyEvent event) {
+    }
 }
