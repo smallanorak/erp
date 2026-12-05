@@ -2,6 +2,8 @@ package com.liteerp.sample;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.liteerp.common.context.TenantContext;
+import com.liteerp.common.exception.BizException;
+import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.masterdata.entity.MdCustomer;
 import com.liteerp.masterdata.entity.MdMaterial;
 import com.liteerp.masterdata.entity.MdSupplier;
@@ -65,22 +67,32 @@ public class SampleDataService {
     private final JdbcTemplate jdbcTemplate;
 
     /** 导入结果：字段是"导入完成后的账套现状"，skippedExisting 表示因已有单据而跳过建单 */
-    public record SampleResult(int customers, int materials, int purchaseDocs, int salesDocs,
+    public record SampleResult(long customers, long materials, long purchaseDocs, long salesDocs,
                                boolean skippedExisting) {
+    }
+
+    /** 账套现状的四个计数，status 与 importSample 共用，避免口径漂移 */
+    private record Counts(long customers, long materials, long purchaseDocs, long salesDocs) {
     }
 
     /** 已有多少主数据、单据，向导据此决定要不要提示"会覆盖/会追加" */
     public Map<String, Object> status() {
-        long customers = customerService.count();
-        long materials = materialService.count();
-        long purchaseDocs = purOrderMapper.selectCount(new QueryWrapper<>());
-        long salesDocs = salOrderMapper.selectCount(new QueryWrapper<>());
+        Counts c = counts();
         return Map.of(
-                "customers", customers,
-                "materials", materials,
-                "purchaseDocs", purchaseDocs,
-                "salesDocs", salesDocs,
-                "blank", customers == 0 && materials == 0 && purchaseDocs == 0 && salesDocs == 0);
+                "customers", c.customers(),
+                "materials", c.materials(),
+                "purchaseDocs", c.purchaseDocs(),
+                "salesDocs", c.salesDocs(),
+                "blank", c.customers() == 0 && c.materials() == 0 && c.purchaseDocs() == 0 && c.salesDocs() == 0);
+    }
+
+    /** 四类计数统一从这里取，避免 status 与 importSample 各写一遍 */
+    private Counts counts() {
+        return new Counts(
+                customerService.count(),
+                materialService.count(),
+                purOrderMapper.selectCount(new QueryWrapper<>()),
+                salOrderMapper.selectCount(new QueryWrapper<>()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -121,7 +133,9 @@ public class SampleDataService {
             List<PurOrderItem> items = purchaseOrderService.detail(orderId).getItems();
             Map<Long, Integer> batchById = materialService.listByIds(
                             items.stream().map(PurOrderItem::getMaterialId).distinct().toList())
-                    .stream().collect(Collectors.toMap(MdMaterial::getId, MdMaterial::getBatchManaged));
+                    .stream()
+                    .filter(m -> m.getBatchManaged() != null)
+                    .collect(Collectors.toMap(MdMaterial::getId, MdMaterial::getBatchManaged));
             List<PurchaseReceiptRequest.Item> receiptItems = new ArrayList<>();
             for (PurOrderItem item : items) {
                 PurchaseReceiptRequest.Item row = new PurchaseReceiptRequest.Item();
@@ -157,7 +171,9 @@ public class SampleDataService {
             List<SalOrderItem> items = salesOrderService.detail(orderId).getItems();
             Map<Long, Integer> batchById = materialService.listByIds(
                             items.stream().map(SalOrderItem::getMaterialId).distinct().toList())
-                    .stream().collect(Collectors.toMap(MdMaterial::getId, MdMaterial::getBatchManaged));
+                    .stream()
+                    .filter(m -> m.getBatchManaged() != null)
+                    .collect(Collectors.toMap(MdMaterial::getId, MdMaterial::getBatchManaged));
             List<SalesShipmentRequest.Item> shipmentItems = new ArrayList<>();
             for (SalOrderItem item : items) {
                 SalesShipmentRequest.Item row = new SalesShipmentRequest.Item();
@@ -180,14 +196,11 @@ public class SampleDataService {
         }
 
         // cusB、cusC 只建客户不建单：报表"按客户"排行里能看出只做了一家的生意，符合样例定位
-        SampleResult result = new SampleResult(
-                (int) customerService.count(),
-                (int) materialService.count(),
-                purOrderMapper.selectCount(new QueryWrapper<>()).intValue(),
-                salOrderMapper.selectCount(new QueryWrapper<>()).intValue(),
+        Counts c = counts();
+        SampleResult result = new SampleResult(c.customers(), c.materials(), c.purchaseDocs(), c.salesDocs(),
                 hasPurchase && hasSales);
         log.info("样例数据就绪：客户 {}、物料 {}、采购单 {}、销售单 {}（跳过建单={}）",
-                result.customers(), result.materials(), result.purchaseDocs(), result.salesDocs(), result.skippedExisting());
+                c.customers(), c.materials(), c.purchaseDocs(), c.salesDocs(), hasPurchase && hasSales);
         return result;
     }
 
@@ -197,8 +210,12 @@ public class SampleDataService {
         if (tenantId == null) {
             throw new IllegalStateException("导入样例数据需要已认证的租户上下文");
         }
-        jdbcTemplate.queryForObject(
+        // 租户可能已被停用/删除但 token 还在有效期内：锁不到行时给业务错误，而不是 500
+        List<Long> rows = jdbcTemplate.queryForList(
                 "select id from sys_tenant where id = ? for update", Long.class, tenantId);
+        if (rows.isEmpty()) {
+            throw BizException.of(ErrorCode.TENANT_INVALID);
+        }
     }
 
     // ---------- 主数据：按编码复用 ----------
