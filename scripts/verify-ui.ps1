@@ -160,10 +160,13 @@ try {
     Start-Sleep -Seconds 4
     $opened = Eval '(() => { const b = [...document.querySelectorAll("button")].find(x => x.innerText.includes("新建")); if (!b) return "no-button"; b.click(); return "clicked" })()'
     Start-Sleep -Seconds 3
-    $gate = Eval 'JSON.stringify({ opened: !!document.querySelector(".el-dialog"), credit: document.body.innerText.includes("授信"), floorCol: document.body.innerText.includes("最低售价") })'
+    # 最低售价提示只在「选了物料且报价低于限价」时才出现，空表单里查不到；
+    # 最低售价字段本身由 3) 物料档案的 hasMinPrice 断言覆盖，这里只验授信与表单可保存。
+    $gate = Eval 'JSON.stringify({ opened: !!document.querySelector(".el-dialog"), credit: document.body.innerText.includes("授信"), saveBtn: [...document.querySelectorAll(".el-dialog button")].some(b => b.innerText.includes("保存草稿")) })'
     Write-Host "  销售订单: $opened / $gate"
     if ($opened -ne 'clicked') { $errors.Add("销售订单页找不到新建按钮: $opened") }
     if ($gate -notmatch '"credit":true') { $errors.Add("销售订单表单没有显示客户授信: $gate") }
+    if ($gate -notmatch '"saveBtn":true') { $errors.Add("销售订单表单缺少保存草稿按钮: $gate") }
     Shot '13-credit-floor'
 
     # 3c) 经营报表：库龄与趋势图必须在页面上（接口做了、页面没入口，等于没做）
