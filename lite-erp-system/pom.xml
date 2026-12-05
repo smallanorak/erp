@@ -5,17 +5,17 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.liteerp</groupId>
-        <artifactId>erp</artifactId>
+        <artifactId>lite-erp</artifactId>
         <version>1.6.0</version>
     </parent>
-    <artifactId>erp-finance</artifactId>
-    <name>erp-finance</name>
-    <description>往来账域：应收应付、收付款单、核销</description>
+    <artifactId>lite-erp-system</artifactId>
+    <name>lite-erp-system</name>
+    <description>系统域：租户、用户、角色、登录、审计查询</description>
 
     <dependencies>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-masterdata</artifactId>
+            <artifactId>lite-erp-framework</artifactId>
         </dependency>
     </dependencies>
 </project>

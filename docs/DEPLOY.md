@@ -39,7 +39,7 @@ node -v
 mvn clean install -DskipTests
 
 # 2. 启动
-java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
 # 3. 访问
 # 接口文档 http://localhost:8080/doc.html
@@ -48,7 +48,7 @@ java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
 前端另开一个终端：
 
 ```bash
-cd erp-web
+cd lite-erp-web
 npm install --registry=https://registry.npmmirror.com
 npm run dev          # http://localhost:5173
 ```
@@ -76,7 +76,7 @@ FLUSH PRIVILEGES;
 ### 3.2 启动
 
 ```bash
-java -jar erp-server/target/lite-erp.jar \
+java -jar lite-erp-server/target/lite-erp.jar \
   --spring.profiles.active=prod \
   --DB_HOST=127.0.0.1 \
   --DB_PORT=3306 \
@@ -92,7 +92,7 @@ java -jar erp-server/target/lite-erp.jar \
 ### 3.3 前端打包与托管
 
 ```bash
-cd erp-web
+cd lite-erp-web
 npm install
 npm run build          # 产物在 dist/
 ```

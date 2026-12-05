@@ -3,7 +3,7 @@
 
 用法：
     python scripts/restore.py --file backups/liteerp-backup-20261205-140000.zip
-    python scripts/restore.py --file xxx.zip --data-dir D:\\workspaces\\erp\\data --yes
+    python scripts/restore.py --file xxx.zip --data-dir D:\\workspaces\\liteerp\\data --yes
 
 前提：**先停服务**。H2 文件库被进程占着时覆盖会失败（或被进程内存里的旧数据写回去），
 所以脚本会先探测端口，占用中直接拒绝执行——宁可让人多敲一条命令，也不要恢复出一半。

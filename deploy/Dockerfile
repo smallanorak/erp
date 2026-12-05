@@ -6,15 +6,15 @@ WORKDIR /build
 
 # 先只拷 POM，让依赖层可缓存，改代码不重新下依赖
 COPY pom.xml .
-COPY erp-common/pom.xml      erp-common/
-COPY erp-framework/pom.xml   erp-framework/
-COPY erp-system/pom.xml      erp-system/
-COPY erp-masterdata/pom.xml  erp-masterdata/
-COPY erp-inventory/pom.xml   erp-inventory/
-COPY erp-finance/pom.xml     erp-finance/
-COPY erp-purchase/pom.xml    erp-purchase/
-COPY erp-sales/pom.xml       erp-sales/
-COPY erp-server/pom.xml      erp-server/
+COPY lite-erp-common/pom.xml      lite-erp-common/
+COPY lite-erp-framework/pom.xml   lite-erp-framework/
+COPY lite-erp-system/pom.xml      lite-erp-system/
+COPY lite-erp-masterdata/pom.xml  lite-erp-masterdata/
+COPY lite-erp-inventory/pom.xml   lite-erp-inventory/
+COPY lite-erp-finance/pom.xml     lite-erp-finance/
+COPY lite-erp-purchase/pom.xml    lite-erp-purchase/
+COPY lite-erp-sales/pom.xml       lite-erp-sales/
+COPY lite-erp-server/pom.xml      lite-erp-server/
 RUN mvn -B -q -DskipTests dependency:go-offline
 
 COPY . .
@@ -29,7 +29,7 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && groupadd -r liteerp && useradd -r -g liteerp liteerp
 
 WORKDIR /app
-COPY --from=builder /build/erp-server/target/lite-erp.jar /app/app.jar
+COPY --from=builder /build/lite-erp-server/target/lite-erp.jar /app/app.jar
 
 RUN mkdir -p /app/logs && chown -R liteerp:liteerp /app
 USER liteerp

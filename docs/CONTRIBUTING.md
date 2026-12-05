@@ -21,11 +21,11 @@
 ## 二、开发环境
 
 ```bash
-git clone <repo-url> && cd erp
+git clone <repo-url> && cd liteerp
 mvn clean install -DskipTests          # 后端 9 个模块
-java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
-cd erp-web
+cd lite-erp-web
 npm install --registry=https://registry.npmmirror.com
 npm run dev                            # http://localhost:5173
 ```
@@ -94,7 +94,7 @@ InvStock stock = stockMapper.selectById(id);
 
 ### 3.5 数据库变更
 
-新增迁移脚本：`erp-server/src/main/resources/db/migration/V{n}__{描述}.sql`
+新增迁移脚本：`lite-erp-server/src/main/resources/db/migration/V{n}__{描述}.sql`
 
 ```sql
 -- V3__add_material_barcode.sql
@@ -158,7 +158,7 @@ docs(deploy): 补充 MySQL 8 时区配置说明
 ```bash
 mvn clean install -DskipTests          # 必须 BUILD SUCCESS
 pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080   # 必须 0 FAIL
-cd erp-web && npm run build            # 必须成功
+cd lite-erp-web && npm run build            # 必须成功
 ```
 
 冒烟脚本当前 72 项断言，任何一项 FAIL 都不允许提交。脚本可重复执行（断言基于库存增量），不需要先清库；在全新空库上首跑也必须全部通过。
@@ -174,7 +174,7 @@ cd erp-web && npm run build            # 必须成功
 1. `CHANGELOG.md`：把 `Unreleased` 整段迁到新的版本标题下，标题带日期，同时清空 `Unreleased`
 2. 版本号：根 `pom.xml` 的 `<version>` 与要打的 tag 一致（`1.0.0` ↔ `v1.0.0`）
 3. 冒烟 72 项全 PASS，前端 `npm run build` 通过
-4. `mvn clean install -DskipTests` 出包，确认 `erp-server/target/lite-erp.jar` 可独立启动
+4. `mvn clean install -DskipTests` 出包，确认 `lite-erp-server/target/lite-erp.jar` 可独立启动
 5. `git tag -a vX.Y.Z -m "..."` 并 `git push origin vX.Y.Z`
 6. GitHub Release 写明「新增 / 变更 / 修复 / 已知限制 / 升级说明」，附上 jar
 

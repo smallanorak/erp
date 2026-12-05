@@ -31,6 +31,11 @@
   - 没有单据的月份也要出现一行 0，否则折线会把 7 月和 9 月连成一条线
   - 报表页新增「月度趋势」页签，用内联 SVG 画柱状图（不引图表库，避免为一张图多拉 80KB 依赖）
 
+### 变更
+
+- **模块与制品命名统一**：Maven 模块 `erp-*` 改为 `lite-erp-*`（目录与 `artifactId` 同步），根 `artifactId` 改为 `lite-erp`，产物仍为 `lite-erp-server/target/lite-erp.jar`
+- **仓库与目录命名统一**：GitHub 仓库改为 `smallanorak/liteerp`，本地工作目录改为 `liteerp`，文档中的克隆地址、路径与 Docker 构建上下文同步更新
+
 ### 修复
 
 - 新租户权限字典为空导致"开通即空壳"（同上）
@@ -63,7 +68,7 @@
 - **CI 增加冒烟 job**：起 jar → 等健康检查 → 跑 `smoke_test.py` → 跑一次备份校验，失败时上传日志
 - **英文 README**（`README.en.md`）与同类项目对比表
 - `scripts/verify-ui.ps1`（headless 断言页面渲染结果）、`scripts/bundle_size.py`（首屏 gzip 量化）
-- `scripts/preview_server.py`：把 `erp-web/dist` 起成静态站并把 `/api` 反代到后端，让前端回归验的是**构建产物**而不是 vite dev 的即时编译结果（按需引入最容易翻车的地方正是"dev 正常、打包后组件没进来"）
+- `scripts/preview_server.py`：把 `lite-erp-web/dist` 起成静态站并把 `/api` 反代到后端，让前端回归验的是**构建产物**而不是 vite dev 的即时编译结果（按需引入最容易翻车的地方正是"dev 正常、打包后组件没进来"）
 
 ### 变更
 
@@ -304,7 +309,7 @@ v1.3.0 自测收尾的向下兼容补丁：修一个期初导入的表头口径�
 ### 修复
 
 - `V7__add_batch_reserved.sql` 与 `V7__add_batch_tracking.sql` 版本号撞车，Flyway 启动直接报 `Found more than one migration with version 7`。删除前者（列结构已被后者完全覆盖）
-- 旧迁移脚本的编译产物残留在 `erp-server/target/classes` 里被打进 jar，源码删了仍然报冲突。对 `erp-server` 执行 `clean install` 才真正清掉
+- 旧迁移脚本的编译产物残留在 `lite-erp-server/target/classes` 里被打进 jar，源码删了仍然报冲突。对 `lite-erp-server` 执行 `clean install` 才真正清掉
 - `MdMaterial.batchManaged` 被重复声明一次，一个字段重复让整个 masterdata 模块的 Lombok 注解处理崩溃，报出的却是"MdWarehouse 未实现 CodedEntity 的 getName()"这类误导性错误
 - 一次批量替换误删了销售出库 `changeStock` 的 `.refId(...).build())` 与成本回写两行，已补回
 
@@ -524,9 +529,9 @@ v1.3.0 自测收尾的向下兼容补丁：修一个期初导入的表头口径�
 
 ---
 
-[v1.3.1]: https://github.com/smallanorak/erp/releases/tag/v1.3.1
-[v1.3.0]: https://github.com/smallanorak/erp/releases/tag/v1.3.0
-[v1.2.0]: https://github.com/smallanorak/erp/releases/tag/v1.2.0
-[v1.1.0]: https://github.com/smallanorak/erp/releases/tag/v1.1.0
-[v1.0.0]: https://github.com/smallanorak/erp/releases/tag/v1.0.0
-[Unreleased]: https://github.com/smallanorak/erp/compare/v1.3.1...HEAD
+[v1.3.1]: https://github.com/smallanorak/liteerp/releases/tag/v1.3.1
+[v1.3.0]: https://github.com/smallanorak/liteerp/releases/tag/v1.3.0
+[v1.2.0]: https://github.com/smallanorak/liteerp/releases/tag/v1.2.0
+[v1.1.0]: https://github.com/smallanorak/liteerp/releases/tag/v1.1.0
+[v1.0.0]: https://github.com/smallanorak/liteerp/releases/tag/v1.0.0
+[Unreleased]: https://github.com/smallanorak/liteerp/compare/v1.3.1...HEAD

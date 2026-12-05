@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         **进 Roadmap 的门槛：至少 3 个独立用户提出，或维护者确认属于核心闭环缺口。**
-        提出前请先确认不在 [不做清单](https://github.com/smallanorak/erp/blob/main/docs/PRD.md) 里：生产制造（BOM/工单/工序）、总账凭证体系、原生移动 App、内建工作流引擎、报表设计器。
+        提出前请先确认不在 [不做清单](https://github.com/smallanorak/liteerp/blob/main/docs/PRD.md) 里：生产制造（BOM/工单/工序）、总账凭证体系、原生移动 App、内建工作流引擎、报表设计器。
 
   - type: textarea
     id: scenario

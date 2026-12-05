@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 版本 | v1.0 |
-| 对应代码 | `D:\workspaces\erp`，9 个 Maven 模块 + 1 个前端工程 |
+| 对应代码 | `D:\workspaces\liteerp`，9 个 Maven 模块 + 1 个前端工程 |
 | 核心技术 | JDK 17 / Spring Boot 3.3.5 / MyBatis-Plus 3.5.7 / Flyway 10 / Vue 3.5 |
 | 部署形态 | 单进程（可水平扩展）+ MySQL 8 |
 
@@ -27,21 +27,21 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  前端 erp-web（Vue3 + Element Plus + Pinia）                  │
+│  前端 lite-erp-web（Vue3 + Element Plus + Pinia）                  │
 │  登录 → 路由守卫 → Axios 拦截器（注入 JWT / 统一错误提示）        │
 └───────────────────────────┬──────────────────────────────────┘
                             │ HTTP /api/**
 ┌───────────────────────────▼──────────────────────────────────┐
-│  接入层  erp-framework                                        │
+│  接入层  lite-erp-framework                                        │
 │  ├ JwtAuthFilter      解析 token → SecurityContext + TenantContext │
 │  ├ SecurityConfig     路径白名单 + 无状态 + CORS                │
 │  ├ GlobalExceptionHandler  业务异常透出 / 系统异常收敛            │
 │  └ AuditLogInterceptor  @AuditLog 拦截器 → sys_audit_log        │
 ├──────────────────────────────────────────────────────────────┤
 │  业务域层（模块间单向依赖）                                       │
-│  erp-system  →  erp-masterdata  →  erp-inventory                │
-│                 ↘              →  erp-finance                   │
-│                  erp-purchase / erp-sales（编排域）              │
+│  lite-erp-system  →  lite-erp-masterdata  →  lite-erp-inventory                │
+│                 ↘              →  lite-erp-finance                   │
+│                  lite-erp-purchase / lite-erp-sales（编排域）              │
 ├──────────────────────────────────────────────────────────────┤
 │  数据访问层  MyBatis-Plus + 插件链                               │
 │  TenantLineInnerInterceptor（租户）→ PaginationInnerInterceptor │
@@ -54,15 +54,15 @@
 
 | 模块 | 职责 | 对外暴露 |
 | --- | --- | --- |
-| `erp-common` | 统一响应 `Result`、分页 `PageResult`、`BizException`、`ErrorCode`、`BaseEntity`、`DocStatus`、`BizType`、`DocNoGenerator` | 纯契约，无业务 |
-| `erp-framework` | JWT、安全配置、多租户插件、审计拦截器、全局异常、OpenAPI | 技术能力 |
-| `erp-system` | 租户、用户、角色、登录 | `AuthService` |
-| `erp-masterdata` | 物料/客户/供应商/仓库/单位 | 各 `MdXxxService` |
-| `erp-inventory` | 库存余额、流水、**库存变动唯一入口** | `InventoryService` |
-| `erp-finance` | 应收应付、收付款、核销 | `ArApService`、`SettlementService` |
-| `erp-purchase` | 采购订单、采购入库（编排库存+财务） | `PurchaseReceiptService` |
-| `erp-sales` | 销售订单、销售出库（编排库存+财务） | `SalesShipmentService` |
-| `erp-server` | 启动、迁移脚本、运行时配置 | — |
+| `lite-erp-common` | 统一响应 `Result`、分页 `PageResult`、`BizException`、`ErrorCode`、`BaseEntity`、`DocStatus`、`BizType`、`DocNoGenerator` | 纯契约，无业务 |
+| `lite-erp-framework` | JWT、安全配置、多租户插件、审计拦截器、全局异常、OpenAPI | 技术能力 |
+| `lite-erp-system` | 租户、用户、角色、登录 | `AuthService` |
+| `lite-erp-masterdata` | 物料/客户/供应商/仓库/单位 | 各 `MdXxxService` |
+| `lite-erp-inventory` | 库存余额、流水、**库存变动唯一入口** | `InventoryService` |
+| `lite-erp-finance` | 应收应付、收付款、核销 | `ArApService`、`SettlementService` |
+| `lite-erp-purchase` | 采购订单、采购入库（编排库存+财务） | `PurchaseReceiptService` |
+| `lite-erp-sales` | 销售订单、销售出库（编排库存+财务） | `SalesShipmentService` |
+| `lite-erp-server` | 启动、迁移脚本、运行时配置 | — |
 
 **依赖规则（CI 可校验）**：
 
@@ -225,7 +225,7 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 ### ADR-010：Excel 导入用 Apache POI 手写，不引 EasyExcel
 
-**决策**：`erp-framework` 内置 `ExcelUtils`（`read` / `writeTemplate`），基于 poi-ooxml 5.2.5。
+**决策**：`lite-erp-framework` 内置 `ExcelUtils`（`read` / `writeTemplate`），基于 poi-ooxml 5.2.5。
 
 **理由**：
 导入是"用户一定会用错"的功能。第 7 行第 3 列填了"个"却要求数字，必须能精确回到"第 7 行、单位名称不存在"。EasyExcel 的 Listener 模型把行号、列名、校验上下文摊在回调里，封装层的抽象反而成了障碍；POI 直接读 `Row`/`Cell`，报错信息的构造最直接。
@@ -318,7 +318,7 @@ avgCost_{new} = \frac{qty_{before} \times avgCost_{before} + qty_{in} \times pri
 
 **红冲按原批次回补**：入库红冲扣原批次、出库红冲冲回原批次。不做这一步，批次管理的物料红冲会因为"出库无批次号"直接失败，或者把货退回到一个凭空出现的空批次上。
 
-**问题记录**：`V7__add_batch_reserved.sql` 与 `V7__add_batch_tracking.sql` 版本号撞车，Flyway 启动直接拒绝（`Found more than one migration with version 7`）。更阴的是：源码里删掉旧脚本后仍然报同样的错——`erp-server/target/classes` 里残留着上一次编译的旧脚本，被打进了 jar。必须对 `erp-server` 执行 `clean install` 才真正清掉。
+**问题记录**：`V7__add_batch_reserved.sql` 与 `V7__add_batch_tracking.sql` 版本号撞车，Flyway 启动直接拒绝（`Found more than one migration with version 7`）。更阴的是：源码里删掉旧脚本后仍然报同样的错——`lite-erp-server/target/classes` 里残留着上一次编译的旧脚本，被打进了 jar。必须对 `lite-erp-server` 执行 `clean install` 才真正清掉。
 
 ---
 
@@ -599,7 +599,7 @@ POST /api/inv/adjustments/{id}/reverse   # 仅 CONFIRMED → REVERSED，反向�
 
 ### 10.1 已实现：SPI 插件
 
-`erp-common` 里的 `com.liteerp.common.plugin` 是唯一允许业务模块向外部"广播"的通道：
+`lite-erp-common` 里的 `com.liteerp.common.plugin` 是唯一允许业务模块向外部"广播"的通道：
 
 ```java
 public interface ErpPlugin {
@@ -706,7 +706,7 @@ V1 的 `create unique index uk_user_username on sys_user (username)` 单租户�
 
 **恢复**：不做在线恢复。H2 文件库被进程占着时覆盖，要么失败，要么被进程内存里的旧页写回去，恢复成一半是最坏结果。脚本先探测端口，占用即拒绝；旧库改名保留而非删除。
 
-**可观测性**：`traceId` 同时写 MDC、写 `TraceContext`（`erp-common` 不依赖日志实现）、写响应头；`Result.ok/fail` 自动带上，安全过滤器在 MVC 之外所以手工拼 JSON 时也带上。指标端点交给 actuator，但 `/actuator/**` 限定 `ROLE_ADMIN`——`http.server.requests` 里能看出接口结构与流量。
+**可观测性**：`traceId` 同时写 MDC、写 `TraceContext`（`lite-erp-common` 不依赖日志实现）、写响应头；`Result.ok/fail` 自动带上，安全过滤器在 MVC 之外所以手工拼 JSON 时也带上。指标端点交给 actuator，但 `/actuator/**` 限定 `ROLE_ADMIN`——`http.server.requests` 里能看出接口结构与流量。
 
 **代价**：H2 的 `BACKUP TO` 是大文件直写，大库时接口会占一个请求线程（已放宽前端下载超时到 10 分钟）；`traceId` 只覆盖单进程，没接 OpenTelemetry，因为"一个 jar 跑起来"是产品前提，不能为了链路追踪引入一整套 collector。
 
@@ -788,13 +788,13 @@ V1 的 `create unique index uk_user_username on sys_user (username)` 单租户�
 mvn clean install -DskipTests
 
 # 启动（H2）
-java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
 # 端到端验证（72 项断言，可重复执行）
 pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
 
 # 前端
-cd erp-web && npm install && npm run dev
+cd lite-erp-web && npm install && npm run dev
 ```
 
 端到端脚本覆盖：登录鉴权、主数据、采购订单流转、分批入库、库存与成本、应付生成、销售出库、成本结转、应收生成、收款核销、流水回放、超卖拦截、Excel 批量导入与模板下载、采购/销售单据红冲（含已核销拦截与重复红冲拦截）、反核销及其后红冲闭环。

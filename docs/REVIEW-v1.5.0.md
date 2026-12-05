@@ -7,7 +7,7 @@
 > - P0-3 仓库可见性：待确认（需仓库所有者决定，代码与历史已自查，无密钥泄漏）
 > - P1/P2 未动，见第 9 节路线图 v1.6 / v1.7 / v2.0
 
-> 审查对象：`D:\workspaces\erp`，main @ `37bada4`（tag `v1.5.0`）
+> 审查对象：`D:\workspaces\liteerp`，main @ `37bada4`（tag `v1.5.0`）
 > 审查时间：2026-12-05
 > 审查方式：读代码 + 打接口 + 查 GitHub 实际状态，**不引用未验证的结论**
 > 规模基线：Java 173 文件 / 10,908 行；Vue 33 文件 / 5,879 行；JUnit 15 用例；冒烟 20 步
@@ -50,7 +50,7 @@ JS 解析后 id   : 2129064765327196160   相差 1
 **修法（一次性，两处）**：
 
 ```java
-// erp-framework 加 Jackson 定制：所有 Long 出参转字符串
+// lite-erp-framework 加 Jackson 定制：所有 Long 出参转字符串
 @Bean
 public Jackson2ObjectMapperBuilderCustomizer longToString() {
     return b -> b.serializerByType(Long.class, ToStringSerializer.instance)
@@ -262,7 +262,7 @@ public Jackson2ObjectMapperBuilderCustomizer longToString() {
 | 结论 | 验证方式 |
 | --- | --- |
 | ID 精度丢失 | `python prec_test.py`：id 差 1，GET 返回 null，保存报"编码已存在" |
-| 仓库 private 状态 | GitHub API `repos/smallanorak/erp`（带 token） |
+| 仓库 private 状态 | GitHub API `repos/smallanorak/liteerp`（带 token） |
 | CI 三个 job 通过，含 docker 推送 | Actions API `runs?per_page=5` → v1.5.0 三个 job `success` |
 | 信用额度不生效 | 全仓 grep `creditLimit` 仅 2 处，均为主数据读写 |
 | 默认口令与明文日志 | `AdminInitializer.java` `ensureAdmin()` |

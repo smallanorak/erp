@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.liteerp</groupId>
-    <artifactId>erp</artifactId>
+    <artifactId>lite-erp</artifactId>
     <version>1.6.0</version>
     <packaging>pom</packaging>
 
@@ -13,15 +13,15 @@
     <description>面向中小企业的一体化轻量开源 ERP：进销存 + 往来账</description>
 
     <modules>
-        <module>erp-common</module>
-        <module>erp-framework</module>
-        <module>erp-system</module>
-        <module>erp-masterdata</module>
-        <module>erp-inventory</module>
-        <module>erp-finance</module>
-        <module>erp-purchase</module>
-        <module>erp-sales</module>
-        <module>erp-server</module>
+        <module>lite-erp-common</module>
+        <module>lite-erp-framework</module>
+        <module>lite-erp-system</module>
+        <module>lite-erp-masterdata</module>
+        <module>lite-erp-inventory</module>
+        <module>lite-erp-finance</module>
+        <module>lite-erp-purchase</module>
+        <module>lite-erp-sales</module>
+        <module>lite-erp-server</module>
     </modules>
 
     <properties>
@@ -53,42 +53,42 @@
             <!-- 内部模块 -->
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-common</artifactId>
+                <artifactId>lite-erp-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-framework</artifactId>
+                <artifactId>lite-erp-framework</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-system</artifactId>
+                <artifactId>lite-erp-system</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-masterdata</artifactId>
+                <artifactId>lite-erp-masterdata</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-inventory</artifactId>
+                <artifactId>lite-erp-inventory</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-finance</artifactId>
+                <artifactId>lite-erp-finance</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-purchase</artifactId>
+                <artifactId>lite-erp-purchase</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.liteerp</groupId>
-                <artifactId>erp-sales</artifactId>
+                <artifactId>lite-erp-sales</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

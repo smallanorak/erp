@@ -31,10 +31,10 @@ LiteERP covers the purchase–inventory–sales–AR/AP workflow of 5–50 perso
 ```bash
 # Backend (H2 file DB at ./data/liteerp.mv.db, survives restarts)
 mvn clean install -DskipTests
-java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
 # Frontend
-cd erp-web && npm install && npm run dev
+cd lite-erp-web && npm install && npm run dev
 ```
 
 Open http://localhost:5173 and sign in with `admin / admin123`. API docs: http://localhost:8080/doc.html

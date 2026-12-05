@@ -5,18 +5,18 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.liteerp</groupId>
-        <artifactId>erp</artifactId>
+        <artifactId>lite-erp</artifactId>
         <version>1.6.0</version>
     </parent>
 
-    <artifactId>erp-framework</artifactId>
-    <name>erp-framework</name>
+    <artifactId>lite-erp-framework</artifactId>
+    <name>lite-erp-framework</name>
     <description>技术底座：安全、多租户、ORM 配置、全局异常、审计、接口文档</description>
 
     <dependencies>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-common</artifactId>
+            <artifactId>lite-erp-common</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

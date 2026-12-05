@@ -5,38 +5,38 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.liteerp</groupId>
-        <artifactId>erp</artifactId>
+        <artifactId>lite-erp</artifactId>
         <version>1.6.0</version>
     </parent>
 
-    <artifactId>erp-server</artifactId>
-    <name>erp-server</name>
+    <artifactId>lite-erp-server</artifactId>
+    <name>lite-erp-server</name>
     <description>启动模块：装配全部业务域、数据库迁移、运行时配置</description>
 
     <dependencies>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-system</artifactId>
+            <artifactId>lite-erp-system</artifactId>
         </dependency>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-masterdata</artifactId>
+            <artifactId>lite-erp-masterdata</artifactId>
         </dependency>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-inventory</artifactId>
+            <artifactId>lite-erp-inventory</artifactId>
         </dependency>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-finance</artifactId>
+            <artifactId>lite-erp-finance</artifactId>
         </dependency>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-purchase</artifactId>
+            <artifactId>lite-erp-purchase</artifactId>
         </dependency>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-sales</artifactId>
+            <artifactId>lite-erp-sales</artifactId>
         </dependency>
 
         <dependency>

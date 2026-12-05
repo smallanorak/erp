@@ -60,23 +60,23 @@ V8 是 v1.4.0 的业务补全（退货/调拨/发票/价税/效期），V9 是�
 
 ```powershell
 # 1) 检出老版本并打包
-git worktree add D:\workspaces\erp-v130 v1.3.0
-Set-Location D:\workspaces\erp-v130
+git worktree add D:\workspaces\liteerp-v130 v1.3.0
+Set-Location D:\workspaces\liteerp-v130
 & D:\apache-maven-3.8.1\bin\mvn.cmd -B -o install -DskipTests
 
 # 2) 用老版本建库灌数据（8091，独立数据目录）
 $url = "jdbc:h2:file:D:/workspaces/upgrade-test/v13/liteerp;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE"
 Start-Process -FilePath "D:\Java\jdk-17\bin\java.exe" -ArgumentList @(
-  '-jar','D:\workspaces\erp-v130\erp-server\target\lite-erp.jar',
+  '-jar','D:\workspaces\liteerp-v130\lite-erp-server\target\lite-erp.jar',
   '--spring.profiles.active=dev','--server.port=8091',"--spring.datasource.url=$url"
 ) -WorkingDirectory D:\workspaces\upgrade-test\v13
-$env:BASE_URL = "http://127.0.0.1:8091"; python D:\workspaces\erp\scripts\seed_demo.py
+$env:BASE_URL = "http://127.0.0.1:8091"; python D:\workspaces\liteerp\scripts\seed_demo.py
 
 # 3) 停掉老版本，用新版本指向同一个库
 #    然后在 8092 起服务，Flyway 会自动补 V8..V11
-Set-Location D:\workspaces\erp
+Set-Location D:\workspaces\liteerp
 Start-Process -FilePath "D:\Java\jdk-17\bin\java.exe" -ArgumentList @(
-  '-jar','D:\workspaces\erp\erp-server\target\lite-erp.jar',
+  '-jar','D:\workspaces\liteerp\lite-erp-server\target\lite-erp.jar',
   '--spring.profiles.active=dev','--server.port=8092',"--spring.datasource.url=$url"
 ) -WorkingDirectory D:\workspaces\upgrade-test\v13
 ```

@@ -7,7 +7,7 @@ import os
 import re
 import sys
 
-root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "erp-web", "dist")
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lite-erp-web", "dist")
 html = open(os.path.join(root, "index.html"), encoding="utf-8").read()
 
 entry = re.search(r'src="(/assets/[^"]+)"', html).group(1)

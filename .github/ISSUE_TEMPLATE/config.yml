@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: 部署与启动问题，先看部署指南
-    url: https://github.com/smallanorak/erp/blob/main/docs/DEPLOY.md
+    url: https://github.com/smallanorak/liteerp/blob/main/docs/DEPLOY.md
     about: 端口占用、数据库连不上、Docker 起不来等问题，文档里基本都有答案
   - name: 想参与贡献，先看贡献指南
-    url: https://github.com/smallanorak/erp/blob/main/docs/CONTRIBUTING.md
+    url: https://github.com/smallanorak/liteerp/blob/main/docs/CONTRIBUTING.md
     about: 开发规范、提交约束、代码红线、冒烟脚本怎么跑
   - name: 想先跑起来看看，看 README 快速启动
-    url: https://github.com/smallanorak/erp#快速启动
+    url: https://github.com/smallanorak/liteerp#快速启动
     about: 一条命令起 H2 本地环境，admin / admin123

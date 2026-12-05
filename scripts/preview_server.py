@@ -1,4 +1,4 @@
-"""把 erp-web/dist 跑起来，并把 /api 代理到后端。
+"""把 lite-erp-web/dist 跑起来，并把 /api 代理到后端。
 
 用途：验证"用户真正拿到的那份产物"，而不是 vite dev 的即时编译结果——
 按需引入最容易翻车的地方就是构建后组件/样式没进来，dev 环境下看不出来。
@@ -13,7 +13,7 @@ import sys
 import urllib.error
 import urllib.request
 
-DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "erp-web", "dist")
+DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lite-erp-web", "dist")
 
 
 def make_handler(backend):
@@ -77,7 +77,7 @@ def main():
     ap.add_argument("--backend", default="http://127.0.0.1:8088")
     args = ap.parse_args()
     if not os.path.isdir(DIST):
-        print("找不到 erp-web/dist，先跑 npm run build")
+        print("找不到 lite-erp-web/dist，先跑 npm run build")
         return 1
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.ThreadingTCPServer(("127.0.0.1", args.port), make_handler(args.backend)) as httpd:

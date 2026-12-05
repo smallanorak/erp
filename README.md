@@ -33,10 +33,10 @@
 ```bash
 # 后端（H2 文件库，数据落在 ./data/liteerp.mv.db，重启不丢）
 mvn clean install -DskipTests
-java -jar erp-server/target/lite-erp.jar --spring.profiles.active=dev
+java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
 # 前端
-cd erp-web && npm install && npm run dev
+cd lite-erp-web && npm install && npm run dev
 ```
 
 启动后访问 http://localhost:5173，使用 `admin / admin123` 登录；接口文档位于 http://localhost:8080/doc.html
@@ -190,20 +190,20 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/actuator/metrics/ht
 ## 项目结构
 
 ```
-erp/
-├── erp-common       # 统一响应、异常、基础实体、单据号、插件 SPI、SqlMaps
-├── erp-framework    # 安全、多租户、ORM、审计、Excel、接口文档
-├── erp-system       # 租户开通、用户、角色、参数、语言包
-├── erp-masterdata   # 物料、客户、供应商、仓库、单位
-├── erp-inventory    # 库存余额、流水、批次、效期、调拨（库存唯一写入口）
-├── erp-finance      # 应收应付、收付款、核销、发票、报表、对账单
-├── erp-purchase     # 采购订单、入库、退货
-├── erp-sales        # 销售订单、出库、退货
-├── erp-server       # 启动模块、Flyway 迁移、运行时配置、单测
-├── erp-web          # Vue3 管理后台（含 /m 移动端与 /print 打印页）
-├── deploy           # docker-compose、Dockerfile、Dockerfile.web、nginx
-├── docs             # PRD、架构设计、部署、贡献指南、截图
-└── scripts          # 冒烟测试、示例数据、截图脚本
+liteerp/
+├── lite-erp-common     # 统一响应、异常、基础实体、单据号、插件 SPI、SqlMaps
+├── lite-erp-framework  # 安全、多租户、ORM、审计、Excel、接口文档
+├── lite-erp-system     # 租户开通、用户、角色、参数、语言包
+├── lite-erp-masterdata # 物料、客户、供应商、仓库、单位
+├── lite-erp-inventory  # 库存余额、流水、批次、效期、调拨（库存唯一写入口）
+├── lite-erp-finance    # 应收应付、收付款、核销、发票、报表、对账单
+├── lite-erp-purchase   # 采购订单、入库、退货
+├── lite-erp-sales      # 销售订单、出库、退货
+├── lite-erp-server     # 启动模块、Flyway 迁移、运行时配置、单测
+├── lite-erp-web        # Vue3 管理后台（含 /m 移动端与 /print 打印页）
+├── deploy              # docker-compose、Dockerfile、Dockerfile.web、nginx
+├── docs                # PRD、架构设计、部署、贡献指南、截图
+└── scripts             # 冒烟测试、示例数据、截图脚本
 ```
 
 依赖方向严格单向：`接入层 → 业务域 → 主数据 → common`，不允许反向依赖。

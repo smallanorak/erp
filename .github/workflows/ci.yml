@@ -32,7 +32,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lite-erp-jar
-          path: erp-server/target/lite-erp.jar
+          path: lite-erp-server/target/lite-erp.jar
           if-no-files-found: error
 
   frontend:
@@ -46,21 +46,21 @@ jobs:
         with:
           node-version: "20"
           cache: npm
-          cache-dependency-path: erp-web/package-lock.json
+          cache-dependency-path: lite-erp-web/package-lock.json
 
       - name: 安装依赖
-        working-directory: erp-web
+        working-directory: lite-erp-web
         run: npm ci
 
       - name: 构建
-        working-directory: erp-web
+        working-directory: lite-erp-web
         run: npm run build
 
       - name: 上传前端产物
         uses: actions/upload-artifact@v4
         with:
-          name: erp-web-dist
-          path: erp-web/dist
+          name: lite-erp-web-dist
+          path: lite-erp-web/dist
           if-no-files-found: error
 
   smoke:
@@ -81,7 +81,7 @@ jobs:
 
       - name: 启动服务
         run: |
-          nohup java -jar erp-server/target/lite-erp.jar \
+          nohup java -jar lite-erp-server/target/lite-erp.jar \
             --spring.profiles.active=dev --server.port=8088 > app.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8088/actuator/health > /dev/null; then

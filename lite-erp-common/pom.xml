@@ -5,12 +5,12 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.liteerp</groupId>
-        <artifactId>erp</artifactId>
+        <artifactId>lite-erp</artifactId>
         <version>1.6.0</version>
     </parent>
 
-    <artifactId>erp-common</artifactId>
-    <name>erp-common</name>
+    <artifactId>lite-erp-common</artifactId>
+    <name>lite-erp-common</name>
     <description>通用契约层：统一响应、异常、基础实体、单据枚举、编号生成</description>
 
     <dependencies>

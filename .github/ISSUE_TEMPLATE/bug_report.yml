@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         感谢反馈。**缺信息的问题通常无法定位**，麻烦尽量填全。
-        提问前请先看一遍 [部署指南](https://github.com/smallanorak/erp/blob/main/docs/DEPLOY.md)。
+        提问前请先看一遍 [部署指南](https://github.com/smallanorak/liteerp/blob/main/docs/DEPLOY.md)。
 
   - type: textarea
     id: phenomenon

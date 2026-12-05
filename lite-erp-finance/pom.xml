@@ -5,21 +5,17 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.liteerp</groupId>
-        <artifactId>erp</artifactId>
+        <artifactId>lite-erp</artifactId>
         <version>1.6.0</version>
     </parent>
-    <artifactId>erp-purchase</artifactId>
-    <name>erp-purchase</name>
-    <description>采购域：采购订单、采购入库，联动库存与应付</description>
+    <artifactId>lite-erp-finance</artifactId>
+    <name>lite-erp-finance</name>
+    <description>往来账域：应收应付、收付款单、核销</description>
 
     <dependencies>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-inventory</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.liteerp</groupId>
-            <artifactId>erp-finance</artifactId>
+            <artifactId>lite-erp-masterdata</artifactId>
         </dependency>
     </dependencies>
 </project>

@@ -5,17 +5,17 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.liteerp</groupId>
-        <artifactId>erp</artifactId>
+        <artifactId>lite-erp</artifactId>
         <version>1.6.0</version>
     </parent>
-    <artifactId>erp-masterdata</artifactId>
-    <name>erp-masterdata</name>
+    <artifactId>lite-erp-masterdata</artifactId>
+    <name>lite-erp-masterdata</name>
     <description>主数据域：物料、客户、供应商、仓库、计量单位</description>
 
     <dependencies>
         <dependency>
             <groupId>com.liteerp</groupId>
-            <artifactId>erp-framework</artifactId>
+            <artifactId>lite-erp-framework</artifactId>
         </dependency>
     </dependencies>
 </project>

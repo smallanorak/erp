@@ -34,7 +34,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     image: liteerp/server:1.6.0
-    container_name: liteerp-server
+    container_name: lite-erp-server
     restart: unless-stopped
     depends_on:
       mysql:
@@ -61,7 +61,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.web
     image: liteerp/web:1.6.0
-    container_name: liteerp-web
+    container_name: lite-erp-web
     restart: unless-stopped
     depends_on: [server]
     ports:

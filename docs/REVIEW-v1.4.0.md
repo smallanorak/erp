@@ -29,7 +29,7 @@
 **P1**
 
 1. **JdbcTemplate 报表是租户隔离的薄弱面**：4 个报表 + 对账单共 12 处手写 `tenant_id = ?`，靠人眼保证。建议加一个 ArchUnit 或用例级的"跨租户断言"（造两个租户，断言 A 的报表查不到 B 的数据）——现在只靠冒烟里的单租户路径。
-2. **缺架构约束测试**：`erp-inventory` 不许被 `erp-common` 依赖这类规则只写在文档里。加 3 条 ArchUnit 规则成本很低，能防止未来"顺手 import 一下"。
+2. **缺架构约束测试**：`lite-erp-inventory` 不许被 `lite-erp-common` 依赖这类规则只写在文档里。加 3 条 ArchUnit 规则成本很低，能防止未来"顺手 import 一下"。
 
 **P2**
 
@@ -158,7 +158,7 @@
 | 示例数据 | `python scripts/seed_demo.py` | 6 物料 / 2 仓 / 5 往来单位 / 8 张单据 |
 | 前端构建 | `npm run build` | 通过，主包 1.23MB（gzip 396KB） |
 | 界面截图 | `pwsh scripts/screenshot.ps1` | 8 张，`docs/screenshots/` |
-| 发布 | `git push` + tag + Release | [v1.4.0](https://github.com/smallanorak/erp/releases/tag/v1.4.0)，jar 已上传 71.5MB |
+| 发布 | `git push` + tag + Release | [v1.4.0](https://github.com/smallanorak/liteerp/releases/tag/v1.4.0)，jar 已上传 71.5MB |
 
 **未验证项（必须说清）**：Docker 镜像与 compose **未实跑**——本机 Docker Desktop 守护进程启动失败（`Docker Desktop is unable to start`，CLI 29.10.1 在但 daemon 不可用），所以 `Dockerfile.web`、`docker-compose.yml` 与 CI 的镜像构建只经过静态检查。首次 `docker compose up --build` 需要人工确认一次，预计问题集中在：容器内 Maven 依赖下载（离线/代理）、nginx 反代路径、镜像内时区。
 
