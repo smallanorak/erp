@@ -148,11 +148,23 @@ try {
     # 3) 物料档案
     Eval "location.hash = '#/md/materials'" | Out-Null
     Start-Sleep -Seconds 4
-    $table = Eval 'JSON.stringify({ rows: document.querySelectorAll(".el-table__body-wrapper tr").length, icons: document.querySelectorAll(".el-icon svg").length })'
+    $table = Eval 'JSON.stringify({ rows: document.querySelectorAll(".el-table__body-wrapper tr").length, icons: document.querySelectorAll(".el-icon svg").length, hasMinPrice: document.body.innerText.includes("最低售价") })'
     Write-Host "  物料: $table"
     if ($table -notmatch '"rows":[1-9]') { $errors.Add("物料表格没有行: $table") }
     if ($table -notmatch '"icons":[1-9]') { $errors.Add("图标没有渲染: $table") }
+    if ($table -notmatch '"hasMinPrice":true') { $errors.Add("物料档案缺少最低售价列: $table") }
     Shot '10-materials-unit'
+
+    # 3b) 销售订单：新建时必须带出客户授信，否则闸门等于隐形的
+    Eval "location.hash = '#/sal/orders'" | Out-Null
+    Start-Sleep -Seconds 4
+    $opened = Eval '(() => { const b = [...document.querySelectorAll("button")].find(x => x.innerText.includes("新建")); if (!b) return "no-button"; b.click(); return "clicked" })()'
+    Start-Sleep -Seconds 3
+    $gate = Eval 'JSON.stringify({ opened: !!document.querySelector(".el-dialog"), credit: document.body.innerText.includes("授信"), floorCol: document.body.innerText.includes("最低售价") })'
+    Write-Host "  销售订单: $opened / $gate"
+    if ($opened -ne 'clicked') { $errors.Add("销售订单页找不到新建按钮: $opened") }
+    if ($gate -notmatch '"credit":true') { $errors.Add("销售订单表单没有显示客户授信: $gate") }
+    Shot '13-credit-floor'
 
     # 4) 系统设置：备份入口必须在（接口做了但界面没入口，等于没做）
     Eval "location.hash = '#/system/settings'" | Out-Null

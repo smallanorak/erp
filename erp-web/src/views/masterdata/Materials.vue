@@ -27,6 +27,7 @@ const columns = [
   { prop: 'unitName', label: '单位', width: 200, formatter: unitLabel },
   { prop: 'purchasePrice', label: '参考进价', width: 110, align: 'right' },
   { prop: 'salePrice', label: '参考售价', width: 110, align: 'right' },
+  { prop: 'minPrice', label: '最低售价', width: 110, align: 'right' },
   { prop: 'safetyStock', label: '安全库存', width: 110, align: 'right' },
   {
     prop: 'batchManaged',
@@ -72,6 +73,7 @@ const fields = computed(() => [
   { prop: 'barcode', label: '条码' },
   { prop: 'purchasePrice', label: '参考进价', type: 'number' },
   { prop: 'salePrice', label: '参考售价', type: 'number' },
+  { prop: 'minPrice', label: '最低售价', type: 'number', placeholder: '低于此价下单需放行，0 为不限' },
   { prop: 'safetyStock', label: '安全库存', type: 'number', precision: 4 },
   { prop: 'batchManaged', label: '批次管理', type: 'switch', default: 0 },
   { prop: 'status', label: '启用', type: 'switch', default: 1 },

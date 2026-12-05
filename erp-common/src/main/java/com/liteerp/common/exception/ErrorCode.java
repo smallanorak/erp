@@ -28,6 +28,8 @@ public enum ErrorCode {
 
     SAL_ORDER_STATUS_INVALID(4001, "销售单状态不允许该操作"),
     SAL_SHIPMENT_QTY_EXCEED(4002, "出库数量超过订单可出库数量"),
+    SAL_CREDIT_EXCEED(4004, "客户信用额度不足"),
+    SAL_PRICE_BELOW_FLOOR(4005, "低于物料最低售价"),
 
     FIN_ACCOUNT_STATUS_INVALID(5001, "往来账状态不允许该操作"),
     FIN_ACCOUNT_SETTLED_CANNOT_REVERSE(5002, "往来账已发生核销，请先反核销再红冲"),

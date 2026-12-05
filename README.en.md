@@ -79,6 +79,17 @@ When a user says "saving is slow", the first question is "send me that traceId",
 
 ---
 
+## Sales guardrails
+
+Two checks that exist because "the salesperson promised a price the boss never approved" is a normal Tuesday:
+
+- **Credit limit** — checked when an order is *confirmed*, not saved: drafts stay free to negotiate, confirmation reserves the customer's open receivables plus this order against the limit. Zero/empty means unlimited.
+- **Floor price** — `min_price` per material, compared in main-unit terms so "quoted per ton, limited per kg" can't slip through. Below it needs `sal:price-override`; over-credit needs `sal:credit-override`. Both codes ship granted to admins only.
+
+The order dialog shows live credit usage (limit / used / this order / remaining), and a row turns red the moment its quoted price drops under the floor.
+
+---
+
 ## How it compares
 
 | | **LiteERP** | Odoo | ERPNext | Kingdee Jingdouyun |
@@ -88,6 +99,7 @@ When a user says "saving is slow", the first question is "send me that traceId",
 | Memory | one JVM (~512 MB) | 2 GB+ | 8 GB recommended | n/a |
 | Native Chinese | yes (UI, documents, Chinese tax rates) | language pack + community localization | usable, weak localization | yes |
 | Multi-tenant | built in | enterprise edition | site-level | yes |
+| Credit limit / floor price | built in, permission-gated override | config or custom code | has limits, heavy setup | yes, via approval flow |
 | Customization | Java / Vue, clear module boundaries | Python, large codebase | Python + Frappe | closed |
 | License | MIT (closed-source forks allowed) | LGPL / Enterprise | GPLv3 | commercial |
 | Deliberately out of scope | manufacturing, GL, HR | everything, therefore heavy | same | focused on micro-business |
@@ -151,7 +163,7 @@ Every number in the UI has a stated algorithm — that matters more than a nice-
 ## Verification
 
 ```bash
-mvn test                                        # 28 JUnit cases
+mvn test                                        # 36 JUnit cases
 python3 scripts/smoke_test.py                   # 20-step end-to-end over HTTP
 python3 scripts/verify_multi_unit.py            # 2 t in → 2000 kg, 0.5 t out → 1500 kg
 node scripts/verify_id_precision.mjs            # snowflake IDs survive JSON.parse

@@ -30,6 +30,7 @@ public class TenantProvisionService {
             "menu:inventory", "menu:finance", "menu:system",
             "md:edit", "pur:order", "pur:receipt", "pur:reverse", "pur:return",
             "sal:order", "sal:shipment", "sal:reverse", "sal:return",
+            "sal:price-override", "sal:credit-override",
             "inv:view", "inv:adjust", "inv:transfer",
             "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
             "rpt:view", "sys:user", "sys:role", "sys:audit", "sys:setting", "sys:tenant");
@@ -63,7 +64,41 @@ public class TenantProvisionService {
     @Transactional(rollbackFor = Exception.class)
     public void ensureBase(long tenantId) {
         ensureRoles(tenantId);
+        ensurePermissionDict(tenantId);
         ensureRolePermissions(tenantId);
+    }
+
+    /**
+     * 权限字典按租户各存一份，但字典本身只有租户 1 那一份是"源码"。
+     *
+     * <p>之前新开通的租户没有任何 sys_permission 行，角色授权那一步只能逐条
+     * "权限码不存在，跳过"，结果就是新租户登录进去什么都不能点。
+     * 这里以租户 1 为模板补齐缺的权限码，以后新增权限码也只改迁移文件。</p>
+     */
+    private void ensurePermissionDict(long tenantId) {
+        if (tenantId == 1L) {
+            return;
+        }
+        List<String> missing = jdbcTemplate.query("""
+                        select p.code from sys_permission p
+                        where p.tenant_id = 1 and p.deleted = 0
+                          and not exists (select 1 from sys_permission x
+                                          where x.tenant_id = ? and x.code = p.code)
+                        """,
+                (rs, i) -> rs.getString(1), tenantId);
+        for (String code : missing) {
+            jdbcTemplate.update("""
+                            insert into sys_permission(id, tenant_id, code, name, module, type, sort_no,
+                                                       created_at, updated_at, deleted)
+                            select ?, ?, p.code, p.name, p.module, p.type, p.sort_no, ?, ?, 0
+                            from sys_permission p
+                            where p.tenant_id = 1 and p.code = ? and p.deleted = 0
+                            """,
+                    nextId("sys_permission"), tenantId, LocalDateTime.now(), LocalDateTime.now(), code);
+        }
+        if (!missing.isEmpty()) {
+            log.info("租户 {} 补齐 {} 条权限字典", tenantId, missing.size());
+        }
     }
 
     /**
