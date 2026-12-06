@@ -1,6 +1,7 @@
 package com.liteerp.sales.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.liteerp.common.api.PageQuery;
 import com.liteerp.common.api.PageResult;
@@ -29,6 +30,9 @@ import com.liteerp.sales.mapper.SalOrderMapper;
 import com.liteerp.sales.mapper.SalShipmentMapper;
 import com.liteerp.common.context.TenantContext;
 import com.liteerp.common.util.SqlMaps;
+import com.liteerp.workflow.dto.ApprovalResult;
+import com.liteerp.workflow.enums.WfBizType;
+import com.liteerp.workflow.service.WfEngineService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
@@ -58,6 +62,7 @@ public class SalesOrderService {
     private final FinArApMapper arApMapper;
     private final DocNoGenerator docNoGenerator;
     private final JdbcTemplate jdbcTemplate;
+    private final WfEngineService engineService;
     private final PluginRegistry pluginRegistry;
 
     /** 客户信用快照：额度、已占用（未结应收）、可用余额。订单页拿它给销售员看。 */
@@ -302,7 +307,74 @@ public class SalesOrderService {
         if (count == null || count == 0) {
             throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "订单没有明细，无法确认");
         }
+        postOrder(order);
+    }
 
+    /**
+     * 提交审批。没配流程或金额未达阈值时直接过账，否则单据转"审批中"。
+     *
+     * <p>信用额度闸门放在过账那一刻（审批通过时）而不是提交时：
+     * 越线放行本来就是审批人要做的决定，让审批人在自己的权限下撞到这道闸门最合理。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ApprovalResult submit(Long id) {
+        SalOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "销售订单不存在");
+        }
+        if (!DocStatus.DRAFT.name().equals(order.getStatus())) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "只有草稿状态可提交");
+        }
+        Long count = itemMapper.selectCount(new QueryWrapper<SalOrderItem>().eq("order_id", id));
+        if (count == null || count == 0) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "订单没有明细，无法提交");
+        }
+
+        ApprovalResult result = engineService.submit(WfBizType.SAL_ORDER.name(), id, order.getDocNo(),
+                "销售订单 " + order.getDocNo() + " · " + order.getCustomerName(), order.getTotalAmount());
+        if (result.isInstant()) {
+            postOrder(order);
+        } else {
+            // 同采购：用状态条件更新挡住并发重复提交，避免一张单出现两条 RUNNING 实例
+            int moved = orderMapper.update(null, new UpdateWrapper<SalOrder>()
+                    .eq("id", id).eq("status", DocStatus.DRAFT.name())
+                    .set("status", DocStatus.PENDING.name()));
+            if (moved == 0) {
+                throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "单据已被提交，请刷新后重试");
+            }
+        }
+        return result;
+    }
+
+    /** 审批通过：引擎回调，此时才真正占用信用额度并过账 */
+    @Transactional(rollbackFor = Exception.class)
+    public void approvePassed(Long id) {
+        SalOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            return;
+        }
+        if (!DocStatus.PENDING.name().equals(order.getStatus())) {
+            throw BizException.of(ErrorCode.SAL_ORDER_STATUS_INVALID, "订单不在审批中，无法过账");
+        }
+        postOrder(order);
+    }
+
+    /** 驳回或撤回：退回草稿，改完可重新提交 */
+    @Transactional(rollbackFor = Exception.class)
+    public void approveRejected(Long id) {
+        SalOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            return;
+        }
+        if (!DocStatus.PENDING.name().equals(order.getStatus())) {
+            return;
+        }
+        order.setStatus(DocStatus.DRAFT.name());
+        orderMapper.updateById(order);
+    }
+
+    /** 过账：信用额度闸门 + 状态更新，确认与审批通过共用 */
+    private void postOrder(SalOrder order) {
         // 信用额度闸门：确认即占用。0 表示不设限，老数据保持原行为。
         MdCustomer customer = customerMapper.selectById(order.getCustomerId());
         if (customer != null) {

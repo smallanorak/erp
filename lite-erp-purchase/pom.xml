@@ -21,5 +21,9 @@
             <groupId>com.liteerp</groupId>
             <artifactId>lite-erp-finance</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.liteerp</groupId>
+            <artifactId>lite-erp-workflow</artifactId>
+        </dependency>
     </dependencies>
 </project>

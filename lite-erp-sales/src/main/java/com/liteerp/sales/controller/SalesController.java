@@ -14,6 +14,7 @@ import com.liteerp.sales.entity.SalShipment;
 import com.liteerp.sales.service.SalReturnService;
 import com.liteerp.sales.service.SalesOrderService;
 import com.liteerp.sales.service.SalesShipmentService;
+import com.liteerp.workflow.dto.ApprovalResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -88,13 +89,12 @@ public class SalesController {
         return Result.ok(orderService.save(request));
     }
 
-    @Operation(summary = "确认销售订单")
+    @Operation(summary = "提交销售订单（走审批流；未配流程则直接确认）")
     @PostMapping("/orders/{id}/confirm")
     @PreAuthorize("hasAuthority('sal:order')")
-    @AuditLog(module = "销售", action = "确认销售订单")
-    public Result<Void> confirmOrder(@PathVariable Long id) {
-        orderService.confirm(id);
-        return Result.ok();
+    @AuditLog(module = "销售", action = "提交销售订单")
+    public Result<ApprovalResult> confirmOrder(@PathVariable Long id) {
+        return Result.ok(orderService.submit(id));
     }
 
     @Operation(summary = "关闭销售订单")

@@ -1,6 +1,7 @@
 package com.liteerp.purchase.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.liteerp.common.api.PageQuery;
 import com.liteerp.common.api.PageResult;
@@ -23,6 +24,9 @@ import com.liteerp.purchase.entity.PurReceipt;
 import com.liteerp.purchase.mapper.PurOrderItemMapper;
 import com.liteerp.purchase.mapper.PurOrderMapper;
 import com.liteerp.purchase.mapper.PurReceiptMapper;
+import com.liteerp.workflow.dto.ApprovalResult;
+import com.liteerp.workflow.enums.WfBizType;
+import com.liteerp.workflow.service.WfEngineService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +49,7 @@ public class PurchaseOrderService {
     private final MdWarehouseMapper warehouseMapper;
     private final MdMaterialMapper materialMapper;
     private final DocNoGenerator docNoGenerator;
+    private final WfEngineService engineService;
 
     public PageResult<PurOrder> page(PageQuery query, String status) {
         QueryWrapper<PurOrder> wrapper = new QueryWrapper<>();
@@ -157,6 +162,70 @@ public class PurchaseOrderService {
         }
         order.setStatus(DocStatus.CONFIRMED.name());
         order.setConfirmedAt(LocalDateTime.now());
+        orderMapper.updateById(order);
+    }
+
+    /**
+     * 提交审批。没配流程、或金额没到阈值时引擎直接返回 instant，这里立即过账，
+     * 所以前端只需要一个"提交"按钮，配不配审批都由后端决定。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ApprovalResult submit(Long id) {
+        PurOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            throw BizException.of(ErrorCode.NOT_FOUND, "采购订单不存在");
+        }
+        if (!DocStatus.DRAFT.name().equals(order.getStatus())) {
+            throw BizException.of(ErrorCode.PUR_ORDER_STATUS_INVALID, "只有草稿状态可提交");
+        }
+        Long itemCount = itemMapper.selectCount(new QueryWrapper<PurOrderItem>().eq("order_id", id));
+        if (itemCount == null || itemCount == 0) {
+            throw BizException.of(ErrorCode.PUR_ORDER_STATUS_INVALID, "订单没有明细，无法提交");
+        }
+
+        ApprovalResult result = engineService.submit(WfBizType.PUR_ORDER.name(), id, order.getDocNo(),
+                "采购订单 " + order.getDocNo() + " · " + order.getSupplierName(), order.getTotalAmount());
+        if (result.isInstant()) {
+            confirm(id);
+        } else {
+            // 状态条件更新：连点两次或两个终端同时提交，只有一次能把 DRAFT 改成 PENDING，
+            // 第二次影响行数为 0，整笔事务回滚（引擎刚建的实例一起回滚），不会留双实例
+            int moved = orderMapper.update(null, new UpdateWrapper<PurOrder>()
+                    .eq("id", id).eq("status", DocStatus.DRAFT.name())
+                    .set("status", DocStatus.PENDING.name()));
+            if (moved == 0) {
+                throw BizException.of(ErrorCode.PUR_ORDER_STATUS_INVALID, "单据已被提交，请刷新后重试");
+            }
+        }
+        return result;
+    }
+
+    /** 审批通过：引擎回调，单据从审批中过账为已确认 */
+    @Transactional(rollbackFor = Exception.class)
+    public void approvePassed(Long id) {
+        PurOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            return;
+        }
+        if (!DocStatus.PENDING.name().equals(order.getStatus())) {
+            throw BizException.of(ErrorCode.PUR_ORDER_STATUS_INVALID, "订单不在审批中，无法过账");
+        }
+        order.setStatus(DocStatus.CONFIRMED.name());
+        order.setConfirmedAt(LocalDateTime.now());
+        orderMapper.updateById(order);
+    }
+
+    /** 驳回或撤回：退回草稿，允许改完重新提交 */
+    @Transactional(rollbackFor = Exception.class)
+    public void approveRejected(Long id) {
+        PurOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            return;
+        }
+        if (!DocStatus.PENDING.name().equals(order.getStatus())) {
+            return;
+        }
+        order.setStatus(DocStatus.DRAFT.name());
         orderMapper.updateById(order);
     }
 

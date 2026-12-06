@@ -50,6 +50,14 @@ public enum ErrorCode {
     FIN_INVOICE_STATUS_INVALID(5006, "发票状态不允许该操作"),
     FIN_INVOICE_AMOUNT_EXCEED(5007, "勾稽金额超过发票剩余可勾稽金额"),
 
+    // 审批
+    WF_INSTANCE_RUNNING(7001, "该单据已在审批中"),
+    WF_TASK_HANDLED(7002, "该待办已被处理"),
+    WF_NOT_CONFIGURED(7003, "审批流程未配置或已停用"),
+    WF_BIZ_NOT_SUPPORTED(7004, "该业务类型未接入审批"),
+    WF_STATUS_INVALID(7005, "审批状态不允许该操作"),
+    WF_NO_APPROVER(7006, "流程没有可用的审批人"),
+
     TENANT_INVALID(9001, "租户不存在或已停用"),
     TENANT_DISABLED(9002, "租户已停用"),
     LOGIN_FAILED(9003, "账号或密码错误"),

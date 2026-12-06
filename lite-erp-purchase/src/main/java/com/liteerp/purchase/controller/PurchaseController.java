@@ -14,6 +14,7 @@ import com.liteerp.purchase.entity.PurReturn;
 import com.liteerp.purchase.service.PurchaseOrderService;
 import com.liteerp.purchase.service.PurchaseReceiptService;
 import com.liteerp.purchase.service.PurReturnService;
+import com.liteerp.workflow.dto.ApprovalResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -79,13 +80,12 @@ public class PurchaseController {
         return Result.ok(orderService.save(request));
     }
 
-    @Operation(summary = "确认采购订单")
+    @Operation(summary = "提交采购订单（走审批流；未配流程则直接确认）")
     @PostMapping("/orders/{id}/confirm")
     @PreAuthorize("hasAuthority('pur:order')")
-    @AuditLog(module = "采购", action = "确认采购订单")
-    public Result<Void> confirmOrder(@PathVariable Long id) {
-        orderService.confirm(id);
-        return Result.ok();
+    @AuditLog(module = "采购", action = "提交采购订单")
+    public Result<ApprovalResult> confirmOrder(@PathVariable Long id) {
+        return Result.ok(orderService.submit(id));
     }
 
     @Operation(summary = "关闭采购订单")
