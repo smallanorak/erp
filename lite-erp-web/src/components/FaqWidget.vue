@@ -1,10 +1,10 @@
 <template>
-  <div class="faq-root" :style="rootStyle" ref="rootEl">
+  <div v-if="available" class="faq-root" :style="rootStyle" ref="rootEl">
     <!-- 智能问答面板 -->
     <transition name="faq-pop">
       <div v-if="panelOpen" class="faq-panel" :class="{ flip: panelFlip }">
         <div class="faq-panel-head">
-          <span class="faq-panel-title">智能助手</span>
+          <span class="faq-panel-title">{{ assistantTitle }}</span>
           <el-icon class="faq-close" @click="panelOpen = false"><Close /></el-icon>
         </div>
 
@@ -136,6 +136,11 @@ const feedbackSubmitting = ref(false)
 // 会话标识：刷新页面保持不变，便于 FAQ Platform 串联多轮
 const sessionId = ref(localStorage.getItem('liteerp_faq_session') || newSessionId())
 
+// 后端配置决定标题与欢迎语；连本地话术都没开时整个入口不展示
+const available = ref(true)
+const assistantTitle = ref('智能助手')
+const greetingText = ref('你好，我是 LiteERP 智能助手，请问有什么可以帮你？')
+
 const quick = [
   '如何创建采购订单？',
   '如何查看经营报表？',
@@ -154,9 +159,29 @@ const rootStyle = computed(() => {
   }
 })
 
-onMounted(() => {
-  messages.value.push({ id: 1, role: 'assistant', content: '你好，我是 LiteERP 智能助手，请问有什么可以帮你？' })
+onMounted(async () => {
+  await loadStatus()
+  messages.value.push({ id: 1, role: 'assistant', content: greetingText.value })
 })
+
+/** 读一次助手状态：没接入又没本地话术时隐藏入口，避免给用户一个点了就报错的按钮。 */
+async function loadStatus() {
+  try {
+    const token = localStorage.getItem('liteerp_token')
+    const resp = await fetch('/api/faq/status', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+    if (!resp.ok) return
+    const body = await resp.json()
+    const data = body?.data
+    if (!data) return
+    available.value = data.enabled !== false
+    if (data.title) assistantTitle.value = data.title
+    if (data.greeting) greetingText.value = data.greeting
+  } catch (e) {
+    // 状态接口异常不影响使用：保持默认文案，让问答自己给出降级提示
+  }
+}
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousemove', onDrag)

@@ -196,6 +196,17 @@ export const settingApi = {
   digestTest: () => request.post('/system/digest/test')
 }
 
+// ---------- 智能助手接入 ----------
+export const faqApi = {
+  status: () => request.get('/faq/status'),
+  config: () => request.get('/system/faq/config'),
+  saveConfig: (data) => request.put('/system/faq/config', data),
+  testConfig: () => request.post('/system/faq/config/test'),
+  phrases: () => request.get('/system/faq/phrases'),
+  savePhrase: (data) => request.post('/system/faq/phrases', data),
+  removePhrase: (id) => request.delete(`/system/faq/phrases/${id}`)
+}
+
 export const tenantApi = {
   page: (params) => request.get('/system/tenants', { params }),
   create: (data) => request.post('/system/tenants', data),

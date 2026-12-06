@@ -3,18 +3,26 @@ package com.liteerp.faq;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * LiteERP 接入 FAQ Platform 的配置。
+ * LiteERP 接入 FAQ Platform 的启动期配置。
  *
- * <p>AppSecret 只存在于后端：前端只访问 LiteERP 的同源代理 {@code /api/faq/**}，
- * 由后端完成 HMAC-SHA256 签名并转发，前端接触不到密钥。</p>
+ * <p>接入方式已经改成「平台注册账号 → 申请 appId/appSecret → 后台配置调用」，
+ * 正式凭据由管理员在「系统设置 → 智能助手接入」里填，落在 {@code sys_faq_config}，
+ * 改完即时生效。这里的 {@code liteerp.faq.*} 只剩两个用途：</p>
+ * <ol>
+ *   <li>数据库还没有配置行时的兜底（全新部署、老环境升级都靠它先把助手跑起来）；</li>
+ *   <li>加密 AppSecret 的根密钥 {@code secret-key}，这个必须走环境变量，不能落库。</li>
+ * </ol>
  *
- * @param baseUrl     FAQ Platform 服务地址，不含尾部斜杠
- * @param appId       接入应用标识（FAQ Platform 平台端签发）
- * @param appSecret   签名密钥
- * @param title       悬浮栏标题
- * @param greeting    会话首条欢迎语
- * @param timeoutMs   单次请求超时（毫秒）
- * @param maxAttempts 最多尝试次数（含首次）
+ * @param enabled        兜底开关，仅在数据库无配置行时生效
+ * @param baseUrl        兜底 FAQ Platform 地址
+ * @param appId          兜底接入标识
+ * @param appSecret      兜底签名密钥
+ * @param title          兜底助手标题
+ * @param greeting       兜底欢迎语
+ * @param timeoutMs      兜底超时（毫秒）
+ * @param maxAttempts    兜底重试次数
+ * @param secretKey      AppSecret 落库加密密钥：64 位十六进制或 32 字节 Base64；
+ *                       留空则从 JWT secret 派生，升级后必须固定，否则旧密文解不开
  */
 @ConfigurationProperties(prefix = "liteerp.faq")
 public record FaqProperties(
@@ -25,19 +33,36 @@ public record FaqProperties(
         String title,
         String greeting,
         int timeoutMs,
-        int maxAttempts) {
+        int maxAttempts,
+        String secretKey) {
 
     public FaqProperties {
-        baseUrl = (baseUrl == null || baseUrl.isBlank()) ? "http://localhost:8080" : baseUrl.trim();
-        title = (title == null || title.isBlank()) ? "智能助手" : title;
-        greeting = (greeting == null || greeting.isBlank())
-                ? "你好，我是 LiteERP 智能助手，请问有什么可以帮你？" : greeting;
-        timeoutMs = timeoutMs <= 0 ? 8000 : timeoutMs;
-        maxAttempts = maxAttempts <= 0 ? 2 : maxAttempts;
+        baseUrl = (baseUrl == null || baseUrl.isBlank()) ? "" : baseUrl.trim();
+        title = (title == null || title.isBlank()) ? FaqConfig.DEFAULT_TITLE : title;
+        greeting = (greeting == null || greeting.isBlank()) ? FaqConfig.DEFAULT_GREETING : greeting;
+        timeoutMs = timeoutMs <= 0 ? FaqConfig.DEFAULT_TIMEOUT_MS : timeoutMs;
+        maxAttempts = maxAttempts <= 0 ? FaqConfig.DEFAULT_MAX_ATTEMPTS : maxAttempts;
     }
 
-    /** 是否具备发起问答的完整凭据。 */
+    /** 配置里是否具备发起问答的完整凭据（不含开关）。 */
+    public boolean hasCredential() {
+        return appId != null && !appId.isBlank() && appSecret != null && !appSecret.isBlank();
+    }
+
+    /** 兜底配置是否可用。 */
     public boolean configured() {
-        return enabled && appId != null && !appId.isBlank() && appSecret != null && !appSecret.isBlank();
+        return enabled && hasCredential() && baseUrl != null && !baseUrl.isBlank();
+    }
+
+    /** 兜底配置转成运行时快照；缺凭据时返回未启用配置。 */
+    public FaqConfig toConfig() {
+        if (!configured()) {
+            return new FaqConfig(false, baseUrl, appId, appSecret, title, greeting, timeoutMs, maxAttempts,
+                    FaqConfig.DEFAULT_CACHE_TTL_SECONDS, FaqConfig.DEFAULT_RATE_LIMIT_PER_MINUTE,
+                    true, FaqConfig.DEFAULT_DEGRADE_REPLY, FaqConfig.Source.NONE);
+        }
+        return new FaqConfig(true, baseUrl, appId, appSecret, title, greeting, timeoutMs, maxAttempts,
+                FaqConfig.DEFAULT_CACHE_TTL_SECONDS, FaqConfig.DEFAULT_RATE_LIMIT_PER_MINUTE,
+                true, FaqConfig.DEFAULT_DEGRADE_REPLY, FaqConfig.Source.YML);
     }
 }

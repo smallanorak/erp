@@ -159,27 +159,44 @@ class SalesInsightTest {
     @Test
     @DisplayName("月度趋势：没有单据的月份也要出现，且退货从当月扣回")
     void monthlyTrendFillsEmptyMonths() {
+        // 报表按数据范围只统计"本人创建"的单据，测试数据必须带上 created_by，否则会被过滤掉
+        long me = 7101L;
+        // 别的测试类可能已在当月写入单据，这里按基线差值断言，避免依赖测试执行顺序
+        String monthStart = LocalDate.now().withDayOfMonth(1).toString();
+        BigDecimal shipBase = jdbc.queryForObject(
+                "select coalesce(sum(total_amount),0) from sal_shipment where tenant_id=? and status='CONFIRMED'"
+                        + " and deleted=0 and created_by=? and shipment_date>=?",
+                BigDecimal.class, TENANT, me, monthStart);
+        BigDecimal retBase = jdbc.queryForObject(
+                "select coalesce(sum(total_amount),0) from sal_return where tenant_id=? and status='CONFIRMED'"
+                        + " and deleted=0 and created_by=? and return_date>=?",
+                BigDecimal.class, TENANT, me, monthStart);
+
         long shipmentId = nextId();
         jdbc.update("""
                 insert into sal_shipment (id, tenant_id, doc_no, customer_id, customer_name, warehouse_id,
-                                          warehouse_name, shipment_date, status, total_amount, cost_amount)
-                values (?, ?, ?, ?, '分析测试客户', ?, '分析测试仓', ?, 'CONFIRMED', 1000, 700)
-                """, shipmentId, TENANT, "IN-SHIP-" + shipmentId, customerId, warehouseId, LocalDate.now());
+                                          warehouse_name, shipment_date, status, total_amount, cost_amount,
+                                          created_by, deleted)
+                values (?, ?, ?, ?, '分析测试客户', ?, '分析测试仓', ?, 'CONFIRMED', 1000, 700, ?, 0)
+                """, shipmentId, TENANT, "IN-SHIP-" + shipmentId, customerId, warehouseId, LocalDate.now(), me);
 
         long returnId = nextId();
         jdbc.update("""
                 insert into sal_return (id, tenant_id, doc_no, customer_id, customer_name, warehouse_id,
-                                        warehouse_name, return_date, status, total_amount, cost_amount)
-                values (?, ?, ?, ?, '分析测试客户', ?, '分析测试仓', ?, 'CONFIRMED', 200, 140)
-                """, returnId, TENANT, "IN-RET-" + returnId, customerId, warehouseId, LocalDate.now());
+                                        warehouse_name, return_date, status, total_amount, cost_amount,
+                                        created_by, deleted)
+                values (?, ?, ?, ?, '分析测试客户', ?, '分析测试仓', ?, 'CONFIRMED', 200, 140, ?, 0)
+                """, returnId, TENANT, "IN-RET-" + returnId, customerId, warehouseId, LocalDate.now(), me);
 
         List<Map<String, Object>> trend = reportService.monthlyTrend(3);
 
         assertThat(trend).hasSize(3);
         assertThat(trend.get(2).get("month")).isEqualTo(LocalDate.now().toString().substring(0, 7));
         Map<String, Object> current = trend.get(2);
-        assertThat(new BigDecimal(current.get("salesAmount").toString())).isEqualByComparingTo("800");
-        assertThat(new BigDecimal(current.get("salesCost").toString())).isEqualByComparingTo("560");
+        assertThat(new BigDecimal(current.get("salesAmount").toString()))
+                .isEqualByComparingTo(shipBase.subtract(retBase).add(new BigDecimal("800")));
+        assertThat(new BigDecimal(current.get("salesCost").toString()))
+                .isEqualByComparingTo(new BigDecimal("560"));
         assertThat(new BigDecimal(current.get("grossProfit").toString())).isEqualByComparingTo("240");
         assertThat(new BigDecimal(current.get("grossRate").toString())).isEqualByComparingTo("30.0");
         // 前两个月没单据，仍然要有 0 行

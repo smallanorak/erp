@@ -1,34 +1,44 @@
 package com.liteerp.faq;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liteerp.common.api.Result;
 import com.liteerp.common.context.TraceContext;
 import jakarta.annotation.PreDestroy;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * FAQ 接入代理接口。AppSecret 不落前端：前端只访问本同源接口，由后端签名转发 FAQ Platform。
+ * 智能助手接口：本地优先，远程兜底，失败降级。
  *
- * <p>接口挂在本登录态下（SecurityConfig 的 {@code anyRequest().authenticated()} 已覆盖），
- * 且不加 {@code @AuditLog}，问答与反馈不会刷审计日志。</p>
+ * <p>三层防线都在这条链路上：</p>
+ * <ol>
+ *   <li>业务护栏（{@link FaqGuard}）：敏感词、非业务话题在本地就拒掉，一次远程请求都不发；</li>
+ *   <li>本地话术 + 缓存 + 限流 + 熔断（{@link FaqAnswerService}）：能本地答的绝不上网；</li>
+ *   <li>降级：远程失败返回兜底话术并把 HTTP 状态保持 200，让用户看到"稍后再试"，
+ *       而不是一个红色报错——助手答不上来不该影响他用 ERP 干活。</li>
+ * </ol>
+ *
+ * <p>AppSecret 不落前端：前端只访问本同源接口，签名由后端完成。接口挂在登录态下
+ * （SecurityConfig 的 {@code anyRequest().authenticated()} 已覆盖），且不加 {@code @AuditLog}，
+ * 问答与反馈不刷审计日志。</p>
  */
 @RestController
 @RequestMapping("/api/faq")
-@ConditionalOnProperty(prefix = "liteerp.faq", name = "enabled", havingValue = "true")
 public class FaqController {
 
     private static final Logger log = LoggerFactory.getLogger(FaqController.class);
@@ -36,12 +46,28 @@ public class FaqController {
     private static final long STREAM_TIMEOUT_MS = 60_000L;
 
     private final FaqClient faqClient;
+    private final FaqAnswerService answerService;
+    private final FaqConfigService configService;
+    private final FaqLocalPhraseService phraseService;
+    private final FaqAnswerCache answerCache;
     private final FaqGuard guard;
+    private final ObjectMapper objectMapper;
     private final ExecutorService streamExecutor;
 
-    public FaqController(FaqClient faqClient, FaqGuard guard) {
+    public FaqController(FaqClient faqClient,
+                         FaqAnswerService answerService,
+                         FaqConfigService configService,
+                         FaqLocalPhraseService phraseService,
+                         FaqAnswerCache answerCache,
+                         FaqGuard guard,
+                         ObjectMapper objectMapper) {
         this.faqClient = faqClient;
+        this.answerService = answerService;
+        this.configService = configService;
+        this.phraseService = phraseService;
+        this.answerCache = answerCache;
         this.guard = guard;
+        this.objectMapper = objectMapper;
         AtomicInteger seq = new AtomicInteger();
         this.streamExecutor = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "faq-stream-" + seq.incrementAndGet());
@@ -55,6 +81,26 @@ public class FaqController {
         streamExecutor.shutdownNow();
     }
 
+    /** 助手能力状态：前端据此决定是否展示悬浮入口、显示哪个欢迎语。 */
+    @GetMapping("/status")
+    public Result<Map<String, Object>> status() {
+        FaqConfig config = configService.effective();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("enabled", config.enabled() || config.localPhraseEnabled());
+        data.put("remoteReady", config.remoteReady());
+        data.put("source", config.source().name());
+        data.put("title", config.title());
+        data.put("greeting", config.greeting());
+        data.put("localPhrase", config.localPhraseEnabled());
+        data.put("phraseCount", phraseService.size());
+        data.put("cacheTtlSeconds", config.cacheTtlSeconds());
+        data.put("cacheSize", answerCache.size());
+        data.put("rateLimitPerMinute", config.rateLimitPerMinute());
+        data.put("circuit", answerService.breakerState().name());
+        data.put("circuitFailures", answerService.breakerFailures());
+        return Result.ok(data);
+    }
+
     /** 普通问答：阻塞返回完整答案。 */
     @PostMapping("/ask")
     public Result<FaqAskResult> ask(@Valid @RequestBody FaqAskRequest request) {
@@ -63,17 +109,25 @@ public class FaqController {
             log.info("[faq] 问题被护栏拦截 verdict={} 摘要={}", input.verdict(), snippet(request.question()));
             return Result.ok(rejected(input));
         }
+
+        FaqAnswerService.Decision decision = answerService.decide(request.question());
+        if (decision.local()) {
+            log.info("[faq] 本地作答 reason={} 摘要={}", decision.reason(), snippet(request.question()));
+            return Result.ok(decision.result());
+        }
+
         try {
-            FaqAskResult result = faqClient.ask(request.question(), request.topK(), request.sessionId());
+            FaqAskResult result = faqClient.ask(decision.config(), request.question(),
+                    request.topK(), request.sessionId());
             FaqGuard.GuardResult output = guard.checkAnswer(result.answer());
             if (!output.allowed()) {
                 log.warn("[faq] 答案被护栏替换 verdict={} traceId={}", output.verdict(), result.traceId());
                 return Result.ok(new FaqAskResult("FALLBACK", output.reply(), result.traceId(), result.costMs(), null));
             }
+            answerService.afterRemoteSuccess(request.question(), result, decision.config());
             return Result.ok(result);
         } catch (FaqClient.FaqException ex) {
-            log.warn("[faq] 问答失败 code={} msg={}", ex.code(), ex.getMessage());
-            return Result.fail(500, ex.getMessage());
+            return Result.ok(answerService.degradeAfterFailure(decision.config(), ex));
         }
     }
 
@@ -86,53 +140,128 @@ public class FaqController {
             // 拦截的问题不发起上游请求，直接按 SSE 协议合成一轮问答，
             // 前端事件处理逻辑（delta 追加、done 取 traceId）不用改。
             log.info("[faq] 流式问题被护栏拦截 verdict={} 摘要={}", input.verdict(), snippet(request.question()));
-            streamExecutor.execute(TraceContext.wrap(() -> sendSynthetic(emitter, input.reply())));
+            streamExecutor.execute(TraceContext.wrap(() -> sendSynthetic(emitter, input.reply(), "FALLBACK", null)));
             return emitter;
         }
+
+        FaqAnswerService.Decision decision = answerService.decide(request.question());
+        if (decision.local()) {
+            // 本地话术 / 缓存 / 限流 / 熔断：一样用 SSE 回，前端不必区分来源
+            log.info("[faq] 流式本地作答 reason={} 摘要={}", decision.reason(), snippet(request.question()));
+            FaqAskResult local = decision.result();
+            streamExecutor.execute(TraceContext.wrap(
+                    () -> sendSynthetic(emitter, local.answer(), local.source(), local.traceId())));
+            return emitter;
+        }
+
         // faq-stream-N 与请求线程不同，必须把 traceId 带过去，否则流式日志里没有号
-        streamExecutor.execute(TraceContext.wrap(() -> {
-            try {
-                faqClient.askStream(request.question(), request.topK(), request.sessionId(), (event, data) -> {
-                    try {
-                        emitter.send(SseEmitter.event().name(event).data(data));
-                    } catch (Exception ex) {
-                        // 客户端已断开，停止后续发送
-                        throw new StreamClosedException(ex);
-                    }
-                });
-                emitter.complete();
-            } catch (StreamClosedException ex) {
-                // 客户端主动关闭，正常结束
-            } catch (FaqClient.FaqException ex) {
-                log.warn("[faq] 流式问答失败 code={} msg={}", ex.code(), ex.getMessage());
-                sendError(emitter, ex.getMessage());
-            } catch (Exception ex) {
-                log.warn("[faq] 流式问答异常", ex);
-                sendError(emitter, "FAQ 服务异常，请稍后重试");
-            }
-        }));
+        streamExecutor.execute(TraceContext.wrap(
+                () -> streamRemote(emitter, request.question(), request.topK(), request.sessionId(), decision.config())));
         return emitter;
     }
 
-    /** 提交有用 / 无用反馈。 */
+    /** 提交有用 / 无用反馈。未接入远程时直接忽略：本地话术的答案没有平台侧 traceId 可评。 */
     @PostMapping("/feedback")
     public Result<Void> feedback(@Valid @RequestBody FaqFeedbackRequest request) {
+        FaqConfig config = configService.effective();
+        if (!config.remoteReady()) {
+            log.debug("[faq] 未接入远程，反馈忽略 traceId={}", request.traceId());
+            return Result.ok();
+        }
         try {
-            faqClient.feedback(request.traceId(), request.faqId(), Boolean.TRUE.equals(request.useful()), request.remark());
+            faqClient.feedback(config, request.traceId(), request.faqId(), Boolean.TRUE.equals(request.useful()),
+                    request.remark());
             return Result.ok();
         } catch (FaqClient.FaqException ex) {
+            // 反馈丢了不该打扰用户：记日志，页面照常显示"已提交"
             log.warn("[faq] 反馈提交失败 code={} msg={}", ex.code(), ex.getMessage());
-            return Result.fail(500, ex.getMessage());
+            return Result.ok();
         }
     }
 
-    private static void sendError(SseEmitter emitter, String message) {
+    // ==================== 内部实现 ====================
+
+    /** 远程流式透传：边转发边攒文本，攒够一轮再写缓存、再过输出护栏。 */
+    private void streamRemote(SseEmitter emitter, String question, Integer topK, String sessionId,
+                              FaqConfig config) {
+        StringBuilder collected = new StringBuilder();
+        StreamState state = new StreamState();
         try {
-            emitter.send(SseEmitter.event().name("error").data(Map.of("message", message)));
-        } catch (Exception ignored) {
-            // 客户端已断开
+            faqClient.askStream(config, question, topK, sessionId, (event, data) -> {
+                if ("delta".equals(event)) {
+                    String text = readField(data, "text");
+                    if (text != null) {
+                        collected.append(text);
+                    }
+                    // 流式不能"撤回"已发出的内容，所以在发之前就查敏感词：
+                    // 命中即停止继续下发，并把已发出的那句截断提示补上
+                    FaqGuard.GuardResult output = answerService.checkOutput(collected.toString());
+                    if (!output.allowed() && !state.stopped) {
+                        state.stopped = true;
+                        send(emitter, "delta", Map.of("text", "\n\n（以上内容被安全策略拦截，已停止输出）"));
+                        throw new StopStreaming();
+                    }
+                }
+                if ("done".equals(event)) {
+                    state.source = readField(data, "source");
+                    state.traceId = readField(data, "traceId");
+                }
+                send(emitter, event, data);
+            });
+            if (collected.length() > 0) {
+                FaqAskResult result = new FaqAskResult(
+                        state.source == null ? "FAQ" : state.source, collected.toString(),
+                        state.traceId, 0, null);
+                answerService.afterRemoteSuccess(question, result, config);
+            } else {
+                answerService.afterRemoteSuccess(question, null, config);
+            }
+            emitter.complete();
+        } catch (StopStreaming ex) {
+            emitter.complete();
+        } catch (StreamClosedException ex) {
+            // 客户端主动断开，正常结束
+        } catch (FaqClient.FaqException ex) {
+            if (collected.length() == 0) {
+                // 一个字都没发出去，换成降级话术，别让用户看到报错
+                FaqAskResult degrade = answerService.degradeAfterFailure(config, ex);
+                sendSynthetic(emitter, degrade.answer(), degrade.source(), degrade.traceId());
+            } else {
+                // 已经流了半截再说"失败"没意义，按正常结束处理并记熔断
+                answerService.degradeAfterFailure(config, ex);
+                emitter.complete();
+            }
+        } catch (Exception ex) {
+            log.warn("[faq] 流式问答异常", ex);
+            if (collected.length() == 0) {
+                sendSynthetic(emitter, config.degradeReply(), "DEGRADED", null);
+            } else {
+                emitter.complete();
+            }
         }
-        emitter.complete();
+    }
+
+    private void sendSynthetic(SseEmitter emitter, String text, String source, String traceId) {
+        String id = traceId == null || traceId.isBlank() ? currentTraceId() : traceId;
+        try {
+            emitter.send(SseEmitter.event().name("start").data(Map.of("traceId", id)));
+            emitter.send(SseEmitter.event().name("delta").data(Map.of("text", text == null ? "" : text)));
+            emitter.send(SseEmitter.event().name("done")
+                    .data(Map.of("traceId", id, "source", source == null ? "FALLBACK" : source, "costMs", 0)));
+            emitter.complete();
+        } catch (Exception ex) {
+            // 客户端已断开或发送失败，直接结束
+            emitter.completeWithError(ex);
+        }
+    }
+
+    /** 发一个 SSE 事件；客户端断开时转成内部异常，让上层结束本轮。 */
+    private static void send(SseEmitter emitter, String event, Object data) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(data));
+        } catch (Exception ex) {
+            throw new StreamClosedException(ex);
+        }
     }
 
     /** 拦截后的同步回复：source 用 FALLBACK，前端按普通答案展示，不做错误处理。 */
@@ -140,18 +269,16 @@ public class FaqController {
         return new FaqAskResult("FALLBACK", guardResult.reply(), currentTraceId(), 0, null);
     }
 
-    /** 拦截后的流式回复：合成 start / delta / done，事件结构与上游一致。 */
-    private void sendSynthetic(SseEmitter emitter, String text) {
-        String traceId = currentTraceId();
+    private String readField(String json, String field) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
         try {
-            emitter.send(SseEmitter.event().name("start").data(Map.of("traceId", traceId)));
-            emitter.send(SseEmitter.event().name("delta").data(Map.of("text", text)));
-            emitter.send(SseEmitter.event().name("done").data(Map.of(
-                    "traceId", traceId, "source", "FALLBACK", "costMs", 0)));
-            emitter.complete();
+            JsonNode node = objectMapper.readTree(json);
+            JsonNode value = node.get(field);
+            return value == null || value.isNull() ? null : value.asText();
         } catch (Exception ex) {
-            // 客户端已断开或发送失败，直接结束
-            emitter.completeWithError(ex);
+            return null;
         }
     }
 
@@ -160,7 +287,7 @@ public class FaqController {
         if (traceId != null && !traceId.isBlank()) {
             return traceId;
         }
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        return java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }
 
     /** 日志只留摘要：被拦截的问题可能涉及违规内容，不整段落盘。 */
@@ -174,5 +301,19 @@ public class FaqController {
         StreamClosedException(Throwable cause) {
             super(cause);
         }
+    }
+
+    /** 内部标记：输出护栏命中，停止继续下发。 */
+    private static final class StopStreaming extends RuntimeException {
+        StopStreaming() {
+            super("output blocked", null, false, false);
+        }
+    }
+
+    /** 一轮流式问答的中间状态。 */
+    private static final class StreamState {
+        private String source;
+        private String traceId;
+        private boolean stopped;
     }
 }

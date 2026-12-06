@@ -53,15 +53,19 @@ liteerp:
   cors:
     allowed-origins: ${LITEERP_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
   faq:
-    # FAQ Platform 接入：AppSecret 只在后端，前端走 /api/faq/** 同源代理
+    # 智能助手接入。正式凭据在「系统设置 → 智能助手接入」里配，落 sys_faq_config，改完即时生效；
+    # 下面这几项只在数据库还没有配置行时兜底（全新部署 / 老环境升级）。
     enabled: ${LITEERP_FAQ_ENABLED:true}
-    base-url: ${LITEERP_FAQ_BASE_URL:http://localhost:8080}
-    app-id: ${LITEERP_FAQ_APP_ID:demo-app}
-    app-secret: ${LITEERP_FAQ_APP_SECRET:demo-secret-please-change}
+    base-url: ${LITEERP_FAQ_BASE_URL:}
+    app-id: ${LITEERP_FAQ_APP_ID:}
+    app-secret: ${LITEERP_FAQ_APP_SECRET:}
     title: ${LITEERP_FAQ_TITLE:智能助手}
     greeting: ${LITEERP_FAQ_GREETING:你好，我是 LiteERP 智能助手，请问有什么可以帮你？}
     timeout-ms: ${LITEERP_FAQ_TIMEOUT_MS:8000}
     max-attempts: ${LITEERP_FAQ_MAX_ATTEMPTS:2}
+    # AppSecret 落库加密的根密钥（64 位十六进制）。留空则按 JWT secret 派生；
+    # 一旦库里有密文就必须固定，否则重启后解不开。
+    secret-key: ${LITEERP_FAQ_SECRET_KEY:}
     # 业务侧护栏：敏感词拦截 + 只答系统相关问题 + 中文约束。
     # 词表留空则用代码内置默认词表；要加词就配环境变量（逗号分隔），不用重新打包。
     guard:
