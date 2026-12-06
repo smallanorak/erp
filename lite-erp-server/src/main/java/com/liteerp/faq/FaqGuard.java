@@ -1,0 +1,158 @@
+package com.liteerp.faq;
+
+import java.util.List;
+
+/**
+ * 智能客服业务侧护栏：敏感词拦截、主题收敛、中文约束。
+ *
+ * <p>为什么放在业务侧而不是 FAQ 平台：只有业务系统知道"什么问题算自己范围内"，
+ * 词表和话术也归业务系统维护；平台侧过滤器面向多租户，改一次影响所有接入方。</p>
+ *
+ * <p>三类判定，顺序固定：
+ * <ol>
+ *   <li>敏感词命中 → 拒答（安全优先，任何业务词都不豁免）</li>
+ *   <li>命中业务词 → 放行（先判业务词，避免"采购合同范本"这类混合问题被误杀）</li>
+ *   <li>命中非业务词，或问题短到无法承载业务语义 → 拒答</li>
+ * </ol>
+ * 都不命中且不像闲聊的问题放行，交给 FAQ Platform 的阈值和兜底判断，
+ * 避免白名单过窄把"张三那笔账还没结"这类口语问题全挡掉。</p>
+ */
+public final class FaqGuard {
+
+    /** 判定结果。 */
+    public enum Verdict {
+        /** 放行。 */
+        ALLOW,
+        /** 命中敏感词。 */
+        SENSITIVE,
+        /** 与系统业务无关。 */
+        OFF_TOPIC,
+        /** 答案不是中文。 */
+        NON_CHINESE
+    }
+
+    /**
+     * 判定结果与配套回复。
+     *
+     * @param verdict 结论
+     * @param reply   拒答时给用户的友好回复；放行时为 null
+     */
+    public record GuardResult(Verdict verdict, String reply) {
+
+        public boolean allowed() {
+            return verdict == Verdict.ALLOW;
+        }
+
+        static GuardResult allow() {
+            return new GuardResult(Verdict.ALLOW, null);
+        }
+    }
+
+    private final FaqGuardProperties props;
+
+    public FaqGuard(FaqGuardProperties props) {
+        this.props = props;
+    }
+
+    /** 输入侧：判断问题能不能答。 */
+    public GuardResult checkQuestion(String question) {
+        if (!props.enabled() || question == null || question.isBlank()) {
+            return GuardResult.allow();
+        }
+        String text = normalize(question);
+        if (containsAny(text, props.blockedWords())) {
+            return new GuardResult(Verdict.SENSITIVE, props.replySensitive());
+        }
+        if (containsAny(text, props.domainWords())) {
+            return GuardResult.allow();
+        }
+        if (containsAny(text, props.offTopicWords())) {
+            return new GuardResult(Verdict.OFF_TOPIC, props.replyOffTopic());
+        }
+        // 没有任何业务词，且短到承载不了业务语义（"你好""在吗""帮我看看"），按非业务处理
+        if (stripNoise(question).length() <= props.shortQuestionLength()) {
+            return new GuardResult(Verdict.OFF_TOPIC, props.replyOffTopic());
+        }
+        return GuardResult.allow();
+    }
+
+    /** 输出侧：判断答案能不能给用户看。 */
+    public GuardResult checkAnswer(String answer) {
+        if (!props.enabled() || answer == null || answer.isBlank()) {
+            return GuardResult.allow();
+        }
+        if (containsAny(normalize(answer), props.blockedWords())) {
+            return new GuardResult(Verdict.SENSITIVE, props.replySensitive());
+        }
+        String plain = stripNoise(answer);
+        if (plain.length() >= props.minAnswerLengthForLanguage()
+                && chineseRatio(plain) < props.minChineseRatio()) {
+            return new GuardResult(Verdict.NON_CHINESE, props.replyNonChinese());
+        }
+        return GuardResult.allow();
+    }
+
+    /** 归一化：去空白与常见分隔符、转小写，挡住"赌 博""赌*博"这类绕过。 */
+    static String normalize(String text) {
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c) || c == '*' || c == '-' || c == '_' || c == '·' || c == '.') {
+                continue;
+            }
+            sb.append(Character.toLowerCase(c));
+        }
+        return sb.toString();
+    }
+
+    /** 只去掉空白和标点，用于长度与汉字占比计算。 */
+    static String stripNoise(String text) {
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (!Character.isWhitespace(c) && !isPunctuation(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isPunctuation(char c) {
+        return switch (Character.getType(c)) {
+            case Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION,
+                 Character.START_PUNCTUATION, Character.END_PUNCTUATION,
+                 Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
+                 Character.OTHER_PUNCTUATION -> true;
+            default -> false;
+        };
+    }
+
+    /** 汉字占比；纯数字/符号返回 0，交给调用方按长度门槛决定是否判非中文。 */
+    static double chineseRatio(String text) {
+        int han = 0;
+        int total = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c)) {
+                continue;
+            }
+            total++;
+            if (Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN) {
+                han++;
+            }
+        }
+        return total == 0 ? 0 : (double) han / total;
+    }
+
+    private static boolean containsAny(String text, List<String> words) {
+        if (text.isEmpty() || words == null || words.isEmpty()) {
+            return false;
+        }
+        for (String word : words) {
+            if (!word.isEmpty() && text.contains(normalize(word))) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

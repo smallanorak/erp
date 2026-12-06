@@ -62,6 +62,16 @@ liteerp:
     greeting: ${LITEERP_FAQ_GREETING:你好，我是 LiteERP 智能助手，请问有什么可以帮你？}
     timeout-ms: ${LITEERP_FAQ_TIMEOUT_MS:8000}
     max-attempts: ${LITEERP_FAQ_MAX_ATTEMPTS:2}
+    # 业务侧护栏：敏感词拦截 + 只答系统相关问题 + 中文约束。
+    # 词表留空则用代码内置默认词表；要加词就配环境变量（逗号分隔），不用重新打包。
+    guard:
+      enabled: ${LITEERP_FAQ_GUARD_ENABLED:true}
+      blocked-words: ${LITEERP_FAQ_GUARD_BLOCKED:}
+      off-topic-words: ${LITEERP_FAQ_GUARD_OFF_TOPIC:}
+      domain-words: ${LITEERP_FAQ_GUARD_DOMAIN:}
+      reply-sensitive: ${LITEERP_FAQ_GUARD_REPLY_SENSITIVE:}
+      reply-off-topic: ${LITEERP_FAQ_GUARD_REPLY_OFF_TOPIC:}
+      reply-non-chinese: ${LITEERP_FAQ_GUARD_REPLY_NON_CHINESE:}
 
 logging:
   level:
