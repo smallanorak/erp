@@ -36,35 +36,43 @@ public class TenantProvisionService {
             "rpt:view", "sys:user", "sys:role", "sys:audit", "sys:setting", "sys:tenant",
             "wf:submit", "wf:approve", "wf:config", "sys:employee", "sys:dept");
 
-    private static final record RoleTemplate(String code, String name, String remark, List<String> permissions) {
+    /**
+     * 内置角色模板。
+     *
+     * <p>{@code dataScope} 必须显式给出：sys_role.data_scope 的列默认值是 SELF，
+     * 早先这里只插 code/name/remark，新建租户（或补建角色）拿到的部门经理就是 SELF，
+     * 结果是能进组织架构却只看得到自己。存量库由 V23 回填。</p>
+     */
+    private static final record RoleTemplate(String code, String name, String remark, String dataScope,
+                                             List<String> permissions) {
     }
 
     private static final List<RoleTemplate> ROLE_TEMPLATES = List.of(
-            new RoleTemplate("ADMIN", "系统管理员", "全部权限", ADMIN_PERMISSIONS),
-            new RoleTemplate("PURCHASER", "采购员", "采购、供应商", List.of(
+            new RoleTemplate("ADMIN", "系统管理员", "全部权限", "ALL", ADMIN_PERMISSIONS),
+            new RoleTemplate("PURCHASER", "采购员", "采购、供应商", "SELF", List.of(
                     "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:inventory",
                     "md:edit", "pur:order", "pur:receipt", "pur:return", "inv:view", "rpt:view")),
-            new RoleTemplate("SALES", "销售员", "销售、客户", List.of(
+            new RoleTemplate("SALES", "销售员", "销售、客户", "SELF", List.of(
                     "menu:dashboard", "menu:masterdata", "menu:sales", "menu:inventory",
                     "md:edit", "sal:order", "sal:shipment", "sal:return", "inv:view", "fin:view", "rpt:view")),
-            new RoleTemplate("WAREHOUSE", "仓管员", "库存、出入库", List.of(
+            new RoleTemplate("WAREHOUSE", "仓管员", "库存、出入库", "SELF", List.of(
                     "menu:dashboard", "menu:purchase", "menu:sales", "menu:inventory",
                     "pur:receipt", "sal:shipment", "inv:view", "inv:adjust", "inv:transfer")),
-            new RoleTemplate("FINANCE", "财务", "往来账、收付款、发票", List.of(
+            new RoleTemplate("FINANCE", "财务", "往来账、收付款、发票", "ALL", List.of(
                     "menu:dashboard", "menu:masterdata", "menu:finance", "menu:inventory",
                     "md:edit", "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
                     "inv:view", "rpt:view")),
             // 部门经理：看单据、批单据，不改基础档案。审批人角色不给 override 码，
             // 否则"超信用放行"又变成一个谁都能点的按钮
-            new RoleTemplate("DEPT_MANAGER", "部门经理", "本部门审批与人员维护", List.of(
+            new RoleTemplate("DEPT_MANAGER", "部门经理", "本部门审批与人员维护", "DEPT", List.of(
                     "menu:dashboard", "menu:purchase", "menu:sales", "menu:inventory", "menu:workflow", "menu:staff",
                     "wf:submit", "wf:approve", "inv:view", "fin:view", "rpt:view", "sys:employee")),
             // 普通员工：能提单、能看自己的审批进度，不能审批、不能改单
-            new RoleTemplate("STAFF", "普通员工", "提单与查询", List.of(
+            new RoleTemplate("STAFF", "普通员工", "提单与查询", "SELF", List.of(
                     "menu:dashboard", "menu:purchase", "menu:sales", "menu:inventory", "menu:workflow",
                     "pur:order", "sal:order", "wf:submit", "inv:view")),
             // 演示/访客账号专用：能浏览所有页面和报表，但没有任何写权限，避免演示站被改坏
-            new RoleTemplate("VIEWER", "演示访客", "只读浏览，不能修改任何数据", List.of(
+            new RoleTemplate("VIEWER", "演示访客", "只读浏览，不能修改任何数据", "SELF", List.of(
                     "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:sales",
                     "menu:inventory", "menu:finance", "menu:system",
                     "rpt:view", "inv:view", "fin:view", "sys:audit")));
@@ -154,11 +162,12 @@ public class TenantProvisionService {
                 continue;
             }
             jdbcTemplate.update("""
-                            insert into sys_role(id, tenant_id, code, name, remark, created_at, updated_at, deleted)
-                            values(?,?,?,?,?,?,?,0)
+                            insert into sys_role(id, tenant_id, code, name, remark, data_scope,
+                                                 created_at, updated_at, deleted)
+                            values(?,?,?,?,?,?,?,?,0)
                             """,
                     nextId("sys_role"), tenantId, template.code(), template.name(), template.remark(),
-                    LocalDateTime.now(), LocalDateTime.now());
+                    template.dataScope(), LocalDateTime.now(), LocalDateTime.now());
         }
     }
 
