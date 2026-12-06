@@ -61,13 +61,14 @@ public class AuditController {
                 "select count(1) from sys_audit_log" + where, Long.class, args.toArray());
 
         long offset = (query.getPage() - 1) * query.getSize();
+        // 文本块与动态条件拼接时行尾没有空格，必须显式补，否则会拼出 created_atfrom / ?order by
+        String sql = "select id, username, module, action, target, request_uri, request_ip,"
+                + " success, error_msg, cost_ms, created_at"
+                + " from sys_audit_log"
+                + where
+                + " order by created_at desc limit ?, ?";
         List<AuditLogVO> records = jdbcTemplate.query(
-                """
-                        select id, username, module, action, target, request_uri, request_ip,
-                               success, error_msg, cost_ms, created_at
-                        from sys_audit_log""" + where + """
-                        order by created_at desc limit ?, ?
-                        """,
+                sql,
                 (rs, i) -> new AuditLogVO(
                         rs.getLong("id"),
                         rs.getString("username"),
