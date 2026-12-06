@@ -5,6 +5,7 @@ import com.liteerp.common.exception.BizException;
 import com.liteerp.framework.security.LoginUser;
 import com.liteerp.workflow.core.WfAssigneeResolver;
 import com.liteerp.workflow.core.WfBizHandler;
+import com.liteerp.workflow.dto.ApprovalResult;
 import com.liteerp.workflow.entity.WfDefinition;
 import com.liteerp.workflow.entity.WfInstance;
 import com.liteerp.workflow.entity.WfNode;
@@ -103,6 +104,30 @@ class WfEngineTest {
                 .isEqualTo(7006);
 
         // 拒绝了就不该留下实例：否则单据停在"审批中"但没人能批
+        verify(instanceMapper, never()).insert(any(WfInstance.class));
+    }
+
+    @Test
+    @DisplayName("账套只有一名管理员时，他自己提交的单据直接确认，不把单据卡在没人能批的审批里")
+    void submitConfirmsInstantlyForSoleAdmin() {
+        WfDefinition def = definition();
+        WfNode node = node(1, "部门经理审批");
+
+        when(instanceMapper.selectCount(any())).thenReturn(0L);
+        when(definitionMapper.selectOne(any())).thenReturn(def);
+        when(nodeMapper.selectList(any())).thenReturn(List.of(node));
+        // 部门没挂负责人、管理员又只有他一个：节点解析和回落管理员都只剩申请人
+        when(assigneeResolver.resolve(anyString(), anyString(), eq(ME)))
+                .thenReturn(List.of(new WfAssigneeResolver.WfAssignee(ME, "管理员")));
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new LoginUser(ME, 1L, "demo", "admin", "管理员", List.of("ADMIN"), List.of()),
+                        null, List.of()));
+
+        ApprovalResult result = engine.submit("PUR_ORDER", 9001L, "CG001", "采购单", BigDecimal.TEN);
+
+        assertThat(result.isInstant()).isTrue();
+        assertThat(result.getMessage()).contains("直接确认");
         verify(instanceMapper, never()).insert(any(WfInstance.class));
     }
 

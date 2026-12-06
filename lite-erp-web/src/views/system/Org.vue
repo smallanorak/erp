@@ -89,7 +89,7 @@
             </el-table-column>
           </el-table>
 
-          <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
+          <el-pagination class="pager" layout="total, sizes, prev, pager, next" :total="total"
             :current-page="query.page" :page-size="query.size"
             @current-change="(p) => { query.page = p; load() }" />
         </div>

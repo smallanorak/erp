@@ -62,6 +62,7 @@
 | `lite-erp-finance` | 应收应付、收付款、核销 | `ArApService`、`SettlementService` |
 | `lite-erp-purchase` | 采购订单、采购入库（编排库存+财务） | `PurchaseReceiptService` |
 | `lite-erp-sales` | 销售订单、销售出库（编排库存+财务） | `SalesShipmentService` |
+| `lite-erp-assistant` | 智能助手：FAQ 中台客户端、本地兜底语料、限流、内容护栏 | `FaqAnswerService`、`/api/faq/**` |
 | `lite-erp-server` | 启动、迁移脚本、运行时配置 | — |
 
 **依赖规则（CI 可校验）**：
@@ -724,7 +725,8 @@ V1 的 `create unique index uk_user_username on sys_user (username)` 单租户�
 
 - **最低售价拦在保存**（`SalesOrderService.save`），**信用额度拦在确认**（`confirm`）。区分两个时点是为了配合报价流程：草稿会被反复修改，此时拦截会让销售无法先改单再谈价；确认代表对外承诺，额度占用从这一刻开始计算。
 - 占用额 = 该客户 **未结应收余额之和**（`fin_ar_ap` 中 `type='AR'` 且 `balance>0`），不另建"信用占用表"。台账已经是唯一事实，多一张汇总表就多一个对不上的机会。
-- 越线用**权限码**放行（`sal:price-override` / `sal:credit-override`），不引入审批流引擎。中小企业要的是"找经理点一下"，不是"配一条 BPMN"；真需要多级审批，v2 再谈。
+- 越线用**权限码**放行（`sal:price-override` / `sal:credit-override`），越线动作本身不进审批链。审批流引擎（`lite-erp-workflow`）负责的是单据确认，两者不叠加：中小企业要的是"找经理点一下"，不是"配一条 BPMN"。
+- 审批链的节点解析不到人时回落管理员；账套只有一名管理员、且他就是申请人时，单据**直接确认**并提示去配审批人，而不是报错把第一张单据卡死。
 - 额度/限价为 0 或空 → 不设限。升级后老单据不会被新规则回算，避免"装完新版本一堆历史订单变成违规"。
 - 最低价按**主单位口径**比较，因为单位是录入变量，限价是经营策略，不能混在一起。
 
@@ -790,15 +792,15 @@ V1 的 `create unique index uk_user_username on sys_user (username)` 单租户�
 | 改权限需重登 | 管理员改完授权，当事人不退出不生效 | 设计如此（ADR-013），页面已提示 |
 | 打印只有三种单据 | 采购入库单、销售出库单、对账单；订单与调整单未做模板 | 按需补 `PrintDoc.vue` 的 loader 分支 |
 | 语言包只覆盖通用词 | 菜单/动作/状态/指标可切中英，行业术语仍为中文 | 设计如此：半翻译比不翻译更误导人 |
-| 移动端只有查询 | `/m` 可扫码查库存与临期，不能录单 | 录单需要离线队列与扫码枪适配，单独立项 |
+| 移动端只有查询 | `/m` 可查库存与临期、也能确认收货/发货草稿，但不能新建单据 | 录单需要离线队列与扫码枪适配，单独立项 |
 | 无附件上传 | 单据不能挂图片/PDF（如签收单、发票影像） | 需对象存储，按客户环境选 MinIO/OSS |
-| 无审批流引擎 | 单据只有草稿/已确认两态，多级审批做不到 | 硬编码两态审批（如超 5 万需二次确认）可先满足 |
+| 单据审批只有一条默认流程 | 审批流引擎已具备（`lite-erp-workflow`：提交/审批/驳回/快照/提醒），但分流条件只有"金额 ≥ 阈值转审批"一种 | 条件 DSL 留到 v2，现在按金额分级足够 |
 | 导入只收 .xlsx | 不支持 .xls / CSV，单文件上限 5000 行 | 按需扩展 `ExcelUtils.read` 入参 |
 | 期初建账不可二次导入 | 已有库存的仓库×物料被拒绝 | 走"库存调整单"（v1.2.0 已提供） |
 | 期初往来导入不做跨批去重 | 同一份 Excel 导两次，会得到双份期初挂账（文件内重复会被拦，已入库的记录不查） | v1.3.1 加"已有 N 笔期初挂账，确认追加导入"的显式确认 |
 | JWT 无黑名单 | 登出后 token 在有效期内仍可用 | 可选 Redis 模块 |
 | 审计表无归档 | 长期运行会膨胀 | 按季度归档到冷表 |
-| 前端包 1.2MB | 首屏偏大 | 按需引入 Element Plus 组件 |
+| 前端首屏 101 KB gzip | 已按需引入 Element Plus，仍可继续压 | 图表与打印页改动态 `import()` |
 
 ---
 
@@ -811,8 +813,8 @@ mvn clean install -DskipTests
 # 启动（H2）
 java -jar lite-erp-server/target/lite-erp.jar --spring.profiles.active=dev
 
-# 端到端验证（72 项断言，可重复执行）
-pwsh ./scripts/smoke-test.ps1 -BaseUrl http://localhost:8080
+# 端到端验证（24 步，可重复执行；纯标准库，跨平台）
+python3 scripts/smoke_test.py --base-url http://localhost:8080
 
 # 前端
 cd lite-erp-web && npm install && npm run dev

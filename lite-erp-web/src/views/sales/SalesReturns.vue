@@ -15,12 +15,12 @@
     </div>
 
     <div class="card">
-      <el-table :data="rows" v-loading="loading" stripe border>
-        <el-table-column prop="docNo" label="退货单号" width="180" />
+      <el-table :data="rows" v-loading="loading" @sort-change="onSortChange" stripe border>
+        <el-table-column prop="docNo" label="退货单号" width="180" sortable="custom" />
         <el-table-column prop="shipmentNo" label="原出库单" width="180" />
         <el-table-column prop="customerName" label="客户" min-width="160" show-overflow-tooltip />
-        <el-table-column prop="returnDate" label="退货日期" width="115" />
-        <el-table-column prop="totalAmount" label="金额" width="130" align="right">
+        <el-table-column prop="returnDate" label="退货日期" width="115" sortable="custom" />
+        <el-table-column prop="totalAmount" sortable="custom" label="金额" width="130" align="right">
           <template #default="{ row }">{{ money(row.totalAmount) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="95" align="center">
@@ -38,8 +38,9 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
-        :current-page="query.page" :page-size="query.size"
+      <el-pagination class="pager" layout="total, sizes, prev, pager, next" :total="total"
+        :current-page="query.page" :page-size="query.size" :page-sizes="[20, 50, 100]"
+        @size-change="(s) => { query.size = s; query.page = 1; load() }"
         @current-change="(p) => { query.page = p; load() }" />
     </div>
 
@@ -92,6 +93,7 @@
 </template>
 
 <script setup>
+import { createSortChange } from '../../composables/useTableSort'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { salReturnApi, salesApi } from '../../api'
@@ -104,6 +106,8 @@ const rows = ref([])
 const total = ref(0)
 const loading = ref(false)
 const query = reactive({ page: 1, size: 20, keyword: '', status: '' })
+
+const onSortChange = createSortChange(query, load)
 
 const shipments = ref([])
 const formVisible = ref(false)

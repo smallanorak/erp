@@ -9,6 +9,7 @@ import com.liteerp.common.enums.DocStatus;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.common.util.Sorts;
 import com.liteerp.common.util.Units;
 import com.liteerp.finance.service.ArApService;
 import com.liteerp.inventory.dto.StockChangeCommand;
@@ -38,6 +39,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 采购入库服务。
@@ -49,6 +51,12 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class PurchaseReceiptService {
+
+    /** 列表可排序字段白名单：前端字段名 → 数据库列名 */
+    private static final Map<String, String> SORTABLE = Map.of(
+            "docNo", "doc_no",
+            "receiptDate", "receipt_date",
+            "totalAmount", "total_amount");
 
     private final PurReceiptMapper receiptMapper;
     private final PurReceiptItemMapper receiptItemMapper;
@@ -71,6 +79,7 @@ public class PurchaseReceiptService {
             String kw = query.getKeyword().trim();
             wrapper.and(w -> w.like("doc_no", kw).or().like("supplier_name", kw).or().like("order_no", kw));
         }
+        Sorts.apply(wrapper, query, SORTABLE);
         wrapper.orderByDesc("receipt_date").orderByDesc("created_at");
         return PageResult.of(receiptMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
     }

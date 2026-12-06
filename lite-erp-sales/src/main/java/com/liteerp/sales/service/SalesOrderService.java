@@ -11,6 +11,7 @@ import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.common.plugin.PluginRegistry;
 import com.liteerp.common.plugin.PolicyEvent;
 import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.common.util.Sorts;
 import com.liteerp.common.util.Units;
 import com.liteerp.finance.entity.FinArAp;
 import com.liteerp.finance.mapper.FinArApMapper;
@@ -48,10 +49,18 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class SalesOrderService {
+
+    /** 列表可排序字段白名单：前端字段名 → 数据库列名 */
+    private static final Map<String, String> SORTABLE = Map.of(
+            "docNo", "doc_no",
+            "orderDate", "order_date",
+            "totalAmount", "total_amount");
 
     private final SalOrderMapper orderMapper;
     private final SalOrderItemMapper itemMapper;
@@ -100,6 +109,20 @@ public class SalesOrderService {
             sum = sum.add(nvl(row.getBalance()));
         }
         return sum;
+    }
+
+    /** 明细行涉及的物料一次性取回，按 id 建索引；缺失由调用方按「物料不存在」处理。 */
+    private Map<Long, MdMaterial> loadMaterials(List<SalesOrderRequest.Item> rows) {
+        List<Long> ids = rows.stream()
+                .map(SalesOrderRequest.Item::getMaterialId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return materialMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(MdMaterial::getId, Function.identity()));
     }
 
     /** 上一次成交：销售员报价时最常问的一句"上回卖他多少钱"。 */
@@ -183,6 +206,7 @@ public class SalesOrderService {
             String kw = query.getKeyword().trim();
             wrapper.and(w -> w.like("doc_no", kw).or().like("customer_name", kw));
         }
+        Sorts.apply(wrapper, query, SORTABLE);
         wrapper.orderByDesc("order_date").orderByDesc("created_at");
         return PageResult.of(orderMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
     }
@@ -231,11 +255,13 @@ public class SalesOrderService {
         BigDecimal total = BigDecimal.ZERO;
         List<SalOrderItem> items = new java.util.ArrayList<>();
         List<PolicyEvent> floorBreaches = new java.util.ArrayList<>();
+        // 明细行引用的物料一次取回：逐行 selectById 在 20 行订单上就是 21 次查库
+        Map<Long, MdMaterial> materialMap = loadMaterials(request.getItems());
         for (SalesOrderRequest.Item row : request.getItems()) {
             if (row.getQty() == null || row.getQty().signum() <= 0) {
                 throw BizException.of(ErrorCode.PARAM_ERROR, "销售数量必须大于 0");
             }
-            MdMaterial material = materialMapper.selectById(row.getMaterialId());
+            MdMaterial material = materialMap.get(row.getMaterialId());
             if (material == null) {
                 throw BizException.of(ErrorCode.NOT_FOUND, "物料不存在");
             }

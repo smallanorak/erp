@@ -25,4 +25,14 @@ public class PageQuery implements Serializable {
 
     @Schema(description = "关键字，按编码/名称模糊匹配")
     private String keyword;
+
+    /**
+     * 排序字段（实体属性名，如 totalAmount）。服务端按白名单映射成列名，
+     * 白名单外的值直接忽略——不能让前端把任意字符串拼进 order by。
+     */
+    @Schema(description = "排序字段，取实体属性名；非白名单字段忽略", example = "totalAmount")
+    private String sortBy;
+
+    @Schema(description = "排序方向：asc / desc，缺省 desc", example = "desc")
+    private String sortOrder;
 }

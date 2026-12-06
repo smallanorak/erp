@@ -9,13 +9,13 @@
     </div>
 
     <div class="card">
-      <el-table :data="rows" v-loading="loading" stripe border>
-        <el-table-column prop="docNo" label="出库单号" width="180" />
+      <el-table :data="rows" v-loading="loading" @sort-change="onSortChange" stripe border>
+        <el-table-column prop="docNo" label="出库单号" width="180" sortable="custom" />
         <el-table-column prop="orderNo" label="来源订单" width="180" />
         <el-table-column prop="customerName" label="客户" min-width="170" show-overflow-tooltip />
         <el-table-column prop="warehouseName" label="仓库" width="110" />
-        <el-table-column prop="shipmentDate" label="出库日期" width="120" />
-        <el-table-column prop="totalAmount" label="销售额" width="120" align="right">
+        <el-table-column prop="shipmentDate" label="出库日期" width="120" sortable="custom" />
+        <el-table-column prop="totalAmount" sortable="custom" label="销售额" width="120" align="right">
           <template #default="{ row }">{{ money(row.totalAmount) }}</template>
         </el-table-column>
         <el-table-column prop="costAmount" label="成本" width="120" align="right">
@@ -37,8 +37,9 @@
         </el-table-column>
       </el-table>
 
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
-        :current-page="query.page" :page-size="query.size"
+      <el-pagination class="pager" layout="total, sizes, prev, pager, next" :total="total"
+        :current-page="query.page" :page-size="query.size" :page-sizes="[20, 50, 100]"
+        @size-change="(s) => { query.size = s; query.page = 1; load() }"
         @current-change="(p) => { query.page = p; load() }" />
     </div>
 
@@ -56,6 +57,7 @@
 </template>
 
 <script setup>
+import { createSortChange } from '../../composables/useTableSort'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { salesApi } from '../../api'
@@ -68,6 +70,8 @@ const rows = ref([])
 const total = ref(0)
 const loading = ref(false)
 const query = reactive({ page: 1, size: 20, keyword: '' })
+
+const onSortChange = createSortChange(query, load)
 const detail = ref(null)
 const detailVisible = ref(false)
 

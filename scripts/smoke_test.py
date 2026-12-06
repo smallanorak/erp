@@ -368,12 +368,26 @@ def main():
                 "items": [{"materialId": state["materialId"], "qty": 1, "price": 100}],
             }, limited)
             blocked = False
+            pending = False
+            instance_id = None
             try:
                 res = call("POST", f"/api/sal/orders/{order_id}/confirm", None, limited)
-                blocked = res.get("code") != 0
+                if res.get("code") != 0:
+                    blocked = True
+                else:
+                    data = res.get("data") or {}
+                    # 账套配了审批流时，超额单据不会当场过账，而是转"审批中"等有放行权的人批；
+                    # 只有"既没拦下、又直接过账"才算闸门失效。
+                    pending = data.get("instant") is False
+                    instance_id = data.get("instanceId")
             except AssertionError:
                 blocked = True
-            expect(blocked, "超出信用额度的订单竟然确认成功了")
+            expect(blocked or pending, "超出信用额度的订单被直接确认过账了（既没拦下也没进审批）")
+            if pending:
+                order = ok("GET", f"/api/sal/orders/{order_id}", None, token)
+                expect(order.get("status") != "CONFIRMED", "超额订单未经审批已过账")
+                if instance_id:
+                    ok("POST", f"/api/workflow/instances/{instance_id}/withdraw", None, limited)
         finally:
             if order_id:
                 try:

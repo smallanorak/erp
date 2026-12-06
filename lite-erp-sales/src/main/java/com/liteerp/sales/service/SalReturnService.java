@@ -9,6 +9,7 @@ import com.liteerp.common.enums.DocStatus;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.common.util.Sorts;
 import com.liteerp.finance.service.ArApService;
 import com.liteerp.inventory.dto.StockChangeCommand;
 import com.liteerp.inventory.service.InventoryService;
@@ -35,6 +36,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 销售退货服务。
@@ -47,6 +49,12 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class SalReturnService {
+
+    /** 列表可排序字段白名单：前端字段名 → 数据库列名 */
+    private static final Map<String, String> SORTABLE = Map.of(
+            "docNo", "doc_no",
+            "returnDate", "return_date",
+            "totalAmount", "total_amount");
 
     private final SalReturnMapper returnMapper;
     private final SalReturnItemMapper returnItemMapper;
@@ -67,6 +75,7 @@ public class SalReturnService {
             String kw = query.getKeyword().trim();
             wrapper.and(w -> w.like("doc_no", kw).or().like("customer_name", kw).or().like("shipment_no", kw));
         }
+        Sorts.apply(wrapper, query, SORTABLE);
         wrapper.orderByDesc("return_date").orderByDesc("created_at");
         return PageResult.of(returnMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
     }

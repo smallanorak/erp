@@ -11,16 +11,25 @@
       </el-select>
       <el-button @click="reload">查询</el-button>
       <div class="spacer"></div>
+      <el-button
+        v-if="can('pur:order')"
+        :disabled="!draftSelection.length"
+        :loading="batchLoading"
+        @click="batchSubmit"
+      >
+        批量提交审批<span v-if="draftSelection.length">（{{ draftSelection.length }}）</span>
+      </el-button>
       <el-button v-if="can('pur:order')" type="primary" @click="openCreate"><el-icon><Plus /></el-icon>新建采购订单</el-button>
     </div>
 
     <div class="card">
-      <el-table :data="rows" v-loading="loading" stripe border>
-        <el-table-column prop="docNo" label="单号" width="180" />
+      <el-table :data="rows" v-loading="loading" @sort-change="onSortChange" @selection-change="onSelectionChange" stripe border>
+        <el-table-column type="selection" width="42" :selectable="(row) => row.status === 'DRAFT'" />
+        <el-table-column prop="docNo" label="单号" width="180" sortable="custom" />
         <el-table-column prop="supplierName" label="供应商" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="orderDate" label="下单日期" width="120" />
+        <el-table-column prop="orderDate" label="下单日期" width="120" sortable="custom" />
         <el-table-column prop="warehouseName" label="收货仓库" width="120" />
-        <el-table-column prop="totalAmount" label="订单金额" width="130" align="right">
+        <el-table-column prop="totalAmount" sortable="custom" label="订单金额" width="130" align="right">
           <template #default="{ row }">{{ money(row.totalAmount) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
@@ -41,8 +50,9 @@
         </el-table-column>
       </el-table>
 
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
-        :current-page="query.page" :page-size="query.size"
+      <el-pagination class="pager" layout="total, sizes, prev, pager, next" :total="total"
+        :current-page="query.page" :page-size="query.size" :page-sizes="[20, 50, 100]"
+        @size-change="(s) => { query.size = s; query.page = 1; load() }"
         @current-change="(p) => { query.page = p; load() }" />
     </div>
 
@@ -66,7 +76,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { createSortChange } from '../../composables/useTableSort'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { purchaseApi, supplierApi, warehouseApi, materialApi } from '../../api'
@@ -83,6 +94,43 @@ const rows = ref([])
 const total = ref(0)
 const loading = ref(false)
 const query = reactive({ page: 1, size: 20, keyword: '', status: '' })
+
+const onSortChange = createSortChange(query, load)
+
+// 批量提交只认草稿；串行提交，避免同一审批流并发建实例
+const selection = ref([])
+const batchLoading = ref(false)
+const draftSelection = computed(() => selection.value.filter((row) => row.status === 'DRAFT'))
+
+function onSelectionChange(rows) {
+  selection.value = rows
+}
+
+async function batchSubmit() {
+  const rows = draftSelection.value.slice()
+  if (!rows.length) return ElMessage.warning('勾选里的单据都不是草稿')
+  batchLoading.value = true
+  let ok = 0
+  const failures = []
+  try {
+    for (const row of rows) {
+      try {
+        await purchaseApi.confirmOrder(row.id, { silent: true })
+        ok++
+      } catch (e) {
+        failures.push(`${row.docNo}：${e?.message || '提交失败'}`)
+      }
+    }
+  } finally {
+    batchLoading.value = false
+  }
+  if (!failures.length) {
+    ElMessage.success(`已提交 ${ok} 张订单`)
+  } else {
+    ElMessage.warning(`提交 ${ok} 张成功、${failures.length} 张失败：${failures.slice(0, 3).join('；')}`)
+  }
+  load()
+}
 
 const suppliers = ref([])
 const warehouses = ref([])

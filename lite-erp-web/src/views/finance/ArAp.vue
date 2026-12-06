@@ -42,18 +42,18 @@
     </div>
 
     <div class="card">
-      <el-table :data="rows" v-loading="loading" stripe border>
-        <el-table-column prop="docNo" label="台账单号" width="170" />
+      <el-table :data="rows" v-loading="loading" @sort-change="onSortChange" stripe border>
+        <el-table-column prop="docNo" label="台账单号" width="170" sortable="custom" />
         <el-table-column prop="partnerName" label="往来单位" min-width="180" show-overflow-tooltip />
         <el-table-column prop="sourceNo" label="来源单据" width="170" />
-        <el-table-column prop="bizDate" label="业务日期" width="115" />
-        <el-table-column prop="amount" label="金额" width="120" align="right">
+        <el-table-column prop="bizDate" label="业务日期" width="115" sortable="custom" />
+        <el-table-column prop="amount" sortable="custom" label="金额" width="120" align="right">
           <template #default="{ row }">{{ money(row.amount) }}</template>
         </el-table-column>
         <el-table-column prop="settledAmount" label="已核销" width="120" align="right">
           <template #default="{ row }">{{ money(row.settledAmount) }}</template>
         </el-table-column>
-        <el-table-column prop="balance" label="未结余额" width="120" align="right">
+        <el-table-column prop="balance" label="未结余额" width="120" align="right" sortable="custom">
           <template #default="{ row }">
             <strong>{{ money(row.balance) }}</strong>
           </template>
@@ -73,8 +73,9 @@
         </el-table-column>
       </el-table>
 
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
-        :current-page="query.page" :page-size="query.size"
+      <el-pagination class="pager" layout="total, sizes, prev, pager, next" :total="total"
+        :current-page="query.page" :page-size="query.size" :page-sizes="[20, 50, 100]"
+        @size-change="(s) => { query.size = s; query.page = 1; load() }"
         @current-change="(p) => { query.page = p; load() }" />
     </div>
 
@@ -109,6 +110,7 @@
 </template>
 
 <script setup>
+import { createSortChange } from '../../composables/useTableSort'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { financeApi } from '../../api'
@@ -123,6 +125,8 @@ const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
 const query = reactive({ page: 1, size: 20, keyword: '', status: '' })
+
+const onSortChange = createSortChange(query, load)
 
 const settleVisible = ref(false)
 const current = ref(null)

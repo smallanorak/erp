@@ -70,8 +70,9 @@
         <el-table-column prop="lastTxnAt" label="最近变动" width="160" />
       </el-table>
 
-      <el-pagination class="pager" layout="total, prev, pager, next" :total="total"
-        :current-page="query.page" :page-size="query.size"
+      <el-pagination class="pager" layout="total, sizes, prev, pager, next" :total="total"
+        :current-page="query.page" :page-size="query.size" :page-sizes="[20, 50, 100]"
+        @size-change="(s) => { query.size = s; query.page = 1; load() }"
         @current-change="(p) => { query.page = p; load() }" />
     </div>
   </div>

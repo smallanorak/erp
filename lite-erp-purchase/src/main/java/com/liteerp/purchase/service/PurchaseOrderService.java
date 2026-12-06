@@ -9,6 +9,7 @@ import com.liteerp.common.enums.DocStatus;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
 import com.liteerp.common.util.DocNoGenerator;
+import com.liteerp.common.util.Sorts;
 import com.liteerp.common.util.Units;
 import com.liteerp.masterdata.entity.MdMaterial;
 import com.liteerp.masterdata.entity.MdSupplier;
@@ -37,10 +38,19 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class PurchaseOrderService {
+
+    /** 列表可排序字段白名单：前端字段名 → 数据库列名 */
+    private static final Map<String, String> SORTABLE = Map.of(
+            "docNo", "doc_no",
+            "orderDate", "order_date",
+            "totalAmount", "total_amount");
 
     private final PurOrderMapper orderMapper;
     private final PurOrderItemMapper itemMapper;
@@ -60,6 +70,7 @@ public class PurchaseOrderService {
             String kw = query.getKeyword().trim();
             wrapper.and(w -> w.like("doc_no", kw).or().like("supplier_name", kw));
         }
+        Sorts.apply(wrapper, query, SORTABLE);
         wrapper.orderByDesc("order_date").orderByDesc("created_at");
         return PageResult.of(orderMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper));
     }
@@ -105,11 +116,13 @@ public class PurchaseOrderService {
 
         BigDecimal total = BigDecimal.ZERO;
         List<PurOrderItem> items = new java.util.ArrayList<>();
+        // 明细行引用的物料一次取回，避免逐行 selectById
+        Map<Long, MdMaterial> materialMap = loadMaterials(request.getItems());
         for (PurchaseOrderRequest.Item row : request.getItems()) {
             if (row.getQty() == null || row.getQty().signum() <= 0) {
                 throw BizException.of(ErrorCode.PARAM_ERROR, "采购数量必须大于 0");
             }
-            MdMaterial material = materialMapper.selectById(row.getMaterialId());
+            MdMaterial material = materialMap.get(row.getMaterialId());
             if (material == null) {
                 throw BizException.of(ErrorCode.NOT_FOUND, "物料不存在");
             }
@@ -278,5 +291,19 @@ public class PurchaseOrderService {
         if (status == null || !DocStatus.DRAFT.name().equals(status)) {
             throw BizException.of(ErrorCode.PUR_ORDER_STATUS_INVALID, name + "当前状态不允许修改");
         }
+    }
+
+    /** 明细行涉及的物料一次性取回，按 id 建索引；缺失由调用方按「物料不存在」处理。 */
+    private Map<Long, MdMaterial> loadMaterials(List<PurchaseOrderRequest.Item> rows) {
+        List<Long> ids = rows.stream()
+                .map(PurchaseOrderRequest.Item::getMaterialId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return materialMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(MdMaterial::getId, Function.identity()));
     }
 }

@@ -185,17 +185,35 @@ try {
     if ($table -notmatch '"hasMinPrice":true') { $errors.Add("物料档案缺少最低售价列: $table") }
     Shot '10-materials-unit'
 
-    # 3b) 销售订单：新建时必须带出客户授信，否则闸门等于隐形的
+    # 3b) 销售订单：选了客户就得带出授信，否则闸门等于隐形的
+    # 授信行只在「已选客户且额度 > 0」时渲染，所以先给首个客户设一个额度，再在弹窗里真选一次客户。
+    $token = (Invoke-RestMethod -Uri "$BaseUrl/api/auth/login" -Method Post -ContentType 'application/json' `
+            -Body (@{ username = 'admin'; password = 'admin123' } | ConvertTo-Json)).data.token
+    $auth = @{ Authorization = "Bearer $token" }
+    $customer = (Invoke-RestMethod -Uri "$BaseUrl/api/md/customers?page=1&size=1" -Headers $auth).data.records[0]
+    if ($customer) {
+        $customer.creditLimit = 200000
+        Invoke-RestMethod -Uri "$BaseUrl/api/md/customers" -Method Post -Headers $auth -ContentType 'application/json' `
+            -Body ($customer | ConvertTo-Json -Depth 8) | Out-Null
+    } else {
+        $errors.Add("销售订单授信校验缺少客户数据")
+    }
     Eval "location.hash = '#/sal/orders'" | Out-Null
     Start-Sleep -Seconds 4
     $opened = Eval '(() => { const b = [...document.querySelectorAll("button")].find(x => x.innerText.includes("新建")); if (!b) return "no-button"; b.click(); return "clicked" })()'
     Start-Sleep -Seconds 3
+    # 点开「客户」下拉并选第一项：授信是选客户之后的联动结果，空表单里本来就不该有这行
+    $picked = Eval '(() => { const d = document.querySelector(".el-dialog"); if (!d) return "no-dialog"; const sel = d.querySelector(".el-select input"); if (!sel) return "no-select"; sel.click(); return "opened" })()'
+    Start-Sleep -Seconds 2
+    $chosen = Eval '(() => { const it = document.querySelector(".el-select-dropdown__item"); if (!it) return "no-option"; it.click(); return "picked" })()'
+    Start-Sleep -Seconds 3
     # 最低售价提示只在「选了物料且报价低于限价」时才出现，空表单里查不到；
     # 最低售价字段本身由 3) 物料档案的 hasMinPrice 断言覆盖，这里只验授信与表单可保存。
     $gate = Eval 'JSON.stringify({ opened: !!document.querySelector(".el-dialog"), credit: document.body.innerText.includes("授信"), saveBtn: [...document.querySelectorAll(".el-dialog button")].some(b => b.innerText.includes("保存草稿")) })'
-    Write-Host "  销售订单: $opened / $gate"
+    Write-Host "  销售订单: $opened / $picked / $chosen / $gate"
     if ($opened -ne 'clicked') { $errors.Add("销售订单页找不到新建按钮: $opened") }
-    if ($gate -notmatch '"credit":true') { $errors.Add("销售订单表单没有显示客户授信: $gate") }
+    if ($chosen -ne 'picked') { $errors.Add("销售订单弹窗选不到客户: $picked / $chosen") }
+    if ($gate -notmatch '"credit":true') { $errors.Add("销售订单选了客户仍没显示授信: $gate") }
     if ($gate -notmatch '"saveBtn":true') { $errors.Add("销售订单表单缺少保存草稿按钮: $gate") }
     Shot '13-credit-floor'
 
@@ -237,10 +255,12 @@ try {
 
     $clicked = Eval '(() => { const t = [...document.querySelectorAll(".el-tabs__item")].find(x => x.innerText.includes("月度趋势")); if (!t) return "no-tab"; t.click(); return "clicked" })()'
     Start-Sleep -Seconds 3
-    $trend = Eval 'JSON.stringify({ bars: document.querySelectorAll(".trend-chart rect").length, labels: document.querySelectorAll(".trend-chart text").length })'
+    $trend = Eval 'JSON.stringify({ canvas: document.querySelectorAll(".echart canvas").length, rows: document.querySelectorAll(".el-table__body-wrapper tr").length, head: document.body.innerText.includes("近 6 个月") })'
     Write-Host "  趋势: $clicked / $trend"
     if ($clicked -ne 'clicked') { $errors.Add("点不到月度趋势页签: $clicked") }
-    if ($trend -notmatch '"bars":([6-9]|\d{2,})') { $errors.Add("趋势图没有画出柱子: $trend") }
+    # 图表用 ECharts canvas 渲染（不是 SVG），所以查 canvas 而不是 rect；表格行数兜住"数据没进来"
+    if ($trend -notmatch '"canvas":[1-9]') { $errors.Add("趋势图没有渲染 canvas: $trend") }
+    if ($trend -notmatch '"rows":([6-9]|\d{2,})') { $errors.Add("趋势表不足 6 个月: $trend") }
     Shot '15-trend'
 
     # 4) 系统设置：备份入口必须在（接口做了但界面没入口，等于没做）

@@ -58,6 +58,9 @@ import java.util.stream.Collectors;
  *   <li>申请人不能审批自己的单据；解析不到其他审批人时回落到管理员角色，
  *       而不是"跳过审批"——自己给自己放行是最常见的越权来源。</li>
  *   <li>节点解析出 0 个审批人（比如部门没挂负责人、角色下没人）同样回落管理员。</li>
+ *   <li>回落管理员后仍然空（账套只有一名管理员，且他就是申请人）时，
+ *       若申请人是管理员则直接确认并返回提示，而不是报错——新装系统只有一个人，
+ *       报错会把第一张单据永久卡死。非管理员仍按 {@code WF_NO_APPROVER} 拦住。</li>
  *   <li>审批权限只看"这条待办是不是指派给你的"，不看权限码：
  *       节点配了具体某个人，那个人就该能批，哪怕他只是普通员工。</li>
  * </ul>
@@ -121,9 +124,16 @@ public class WfEngineService {
         LoginUser user = SecurityUtils.currentUser();
         // 预检：整条流程一个"非申请人"的审批人都解析不出来时，提交只会一路跳过，
         // 等于自己给自己放行。这种情况直接拒绝并让人去补审批人，不能静默通过。
+        // 例外：账套里只有一名管理员（新装系统、个人账套），没有第二个人能批；
+        // 此时报错等于把单据永久卡死，按"直接确认"处理，并在返回文案里点明该去配审批人。
         boolean anyRealApprover = nodes.stream()
                 .anyMatch(n -> !effectiveAssignees(n, user.getUserId()).isEmpty());
         if (!anyRealApprover) {
+            if (isAdmin(user)) {
+                log.warn("流程「{}」无可指派审批人（{} 是唯一管理员），按直接确认处理",
+                        def.getName(), user.getUsername());
+                return ApprovalResult.instant("流程没有可指派的审批人（当前只有一名管理员），已直接确认");
+            }
             throw BizException.of(ErrorCode.WF_NO_APPROVER,
                     "流程「" + def.getName() + "」每一级都解析不到审批人（本人不能审批自己的单据），"
                             + "请先在流程配置里补齐审批人或指定部门负责人");
@@ -475,6 +485,11 @@ public class WfEngineService {
         instance.setCurrentSeq(node.getSeqNo());
         instance.setCurrentNodeName(node.getName());
         instanceMapper.updateById(instance);
+    }
+
+    /** 申请人是否管理员：决定"没有审批人"时是直接确认还是拦住 */
+    private boolean isAdmin(LoginUser user) {
+        return user != null && user.getRoles() != null && user.getRoles().contains(FALLBACK_ROLE);
     }
 
     /**
