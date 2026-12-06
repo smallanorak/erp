@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 
 /**
  * meta.perm 是访问该页面所需的权限码。守卫只做"能不能进"，
@@ -18,6 +19,13 @@ const routes = [
     redirect: '/dashboard',
     children: [
       { path: 'dashboard', name: 'dashboard', component: () => import('../views/Dashboard.vue'), meta: { title: '经营看板', perm: 'menu:dashboard' } },
+
+      // 审批中心：申请人看自己发起的，审批人看待办/已办，三种视图同一页三个页签
+      { path: 'wf/approvals', name: 'approvals', component: () => import('../views/workflow/Approvals.vue'), meta: { title: '审批中心', perm: 'menu:workflow' } },
+      { path: 'wf/definitions', name: 'wfDefinitions', component: () => import('../views/workflow/Definitions.vue'), meta: { title: '审批流程', perm: 'wf:config' } },
+
+      // 组织架构：部门树 + 员工档案，主管只能维护本部门（后端按数据范围收敛）
+      { path: 'system/org', name: 'org', component: () => import('../views/system/Org.vue'), meta: { title: '组织架构', perm: 'menu:staff' } },
 
       { path: 'md/materials', name: 'materials', component: () => import('../views/masterdata/Materials.vue'), meta: { title: '物料档案', perm: 'menu:masterdata' } },
       { path: 'md/customers', name: 'customers', component: () => import('../views/masterdata/Customers.vue'), meta: { title: '客户档案', perm: 'menu:masterdata' } },
@@ -111,3 +119,27 @@ router.beforeEach((to) => {
 })
 
 export default router
+
+/**
+ * 发版后旧标签页仍在用旧的文件名：动态 import 找不到文件时，
+ * 表现是"点了菜单没反应"，控制台只有一条看不懂的 SyntaxError。
+ * 这里兜一层——识别到是资源加载失败就自动重载一次（15 秒内不重复，避免死循环）。
+ */
+const CHUNK_FAIL = /dynamically imported module|Importing a module script failed|Invalid or unexpected token|Failed to fetch/i
+const RELOAD_KEY = 'liteerp_chunk_reload_at'
+
+router.onError((err, to) => {
+  const msg = String((err && err.message) || err)
+  if (CHUNK_FAIL.test(msg)) {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0)
+    if (Date.now() - last > 15000) {
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+      // 失败时 hash 已经切到目标路由，重载后直接落在目标页
+      window.location.reload()
+      return
+    }
+    ElMessage.error('页面资源加载失败，可能是系统刚更新过，请按 Ctrl+F5 强制刷新')
+    return
+  }
+  ElMessage.error('页面打开失败：' + msg)
+})

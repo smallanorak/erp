@@ -4,6 +4,7 @@
       <el-input v-model="query.keyword" placeholder="单号 / 客户" clearable style="width: 220px" @keyup.enter="reload" @clear="reload" />
       <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 140px" @change="reload">
         <el-option label="草稿" value="DRAFT" />
+        <el-option label="审批中" value="PENDING" />
         <el-option label="已确认" value="CONFIRMED" />
         <el-option label="已完成" value="CLOSED" />
         <el-option label="已作废" value="CANCELLED" />
@@ -29,7 +30,7 @@
         </el-table-column>
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'DRAFT' && can('sal:order')" link type="primary" @click="submitOrder(row)">确认</el-button>
+            <el-button v-if="row.status === 'DRAFT' && can('sal:order')" link type="primary" @click="submitOrder(row)">提交审批</el-button>
             <el-button v-if="row.status === 'DRAFT' && can('sal:order')" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.status === 'CONFIRMED' && can('sal:shipment')" link type="success" @click="openShip(row)">出库</el-button>
             <el-button link type="info" @click="openDetail(row)">明细</el-button>
@@ -98,10 +99,10 @@ function money(v) {
   return Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function statusText(s) {
-  return { DRAFT: '草稿', CONFIRMED: '已确认', CLOSED: '已完成', CANCELLED: '已作废' }[s] || s
+  return { DRAFT: '草稿', PENDING: '审批中', CONFIRMED: '已确认', CLOSED: '已完成', CANCELLED: '已作废' }[s] || s
 }
 function statusType(s) {
-  return { DRAFT: 'info', CONFIRMED: 'primary', CLOSED: 'success', CANCELLED: 'danger' }[s] || ''
+  return { DRAFT: 'info', PENDING: 'warning', CONFIRMED: 'primary', CLOSED: 'success', CANCELLED: 'danger' }[s] || ''
 }
 
 async function load() {
@@ -131,8 +132,8 @@ function openEdit(row) {
 }
 
 async function submitOrder(row) {
-  await salesApi.confirmOrder(row.id)
-  ElMessage.success('订单已确认')
+  const res = await salesApi.confirmOrder(row.id)
+  ElMessage.success(res?.message || (res?.instanceId ? '已提交审批' : '订单已确认'))
   load()
 }
 

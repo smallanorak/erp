@@ -40,7 +40,9 @@ export default defineConfig({
       output: {
         // 框架与业务分开：业务代码改动不会让用户重下 vue / axios
         manualChunks: {
-          vendor: ['vue', 'vue-router', 'pinia', 'axios']
+          vendor: ['vue', 'vue-router', 'pinia', 'axios'],
+          // 图表库单独成块：只有报表页用，改业务代码不该让它重新下载
+          echarts: ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers']
         }
       }
     }

@@ -9,6 +9,8 @@
       <el-radio-button label="customer">按客户</el-radio-button>
       <el-radio-button label="material">按物料</el-radio-button>
     </el-radio-group>
+    <EChart v-if="topRows.length" :option="chartOption" :height="Math.max(160, topRows.length * 34)" />
+    <div v-if="!rows.length" class="muted" style="margin-bottom: 8px">所选期间没有出库单</div>
     <el-table :data="rows" border size="small" max-height="380">
       <el-table-column v-if="groupBy === 'material'" prop="code" label="编码" width="120" />
       <el-table-column prop="name" label="对象" min-width="180" show-overflow-tooltip />
@@ -32,11 +34,68 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import EChart from '../../../components/EChart.vue'
+
 const props = defineProps({
   rows: { type: Array, default: () => [] },
   groupBy: { type: String, default: 'customer' }
 })
 const emit = defineEmits(['update:groupBy', 'change'])
+
+/** 只画前 10：排行图看的是"谁贡献最大"，全量条数会把图压成一根线 */
+const topRows = computed(() =>
+  [...(props.rows || [])]
+    .sort((a, b) => Number(b.grossProfit) - Number(a.grossProfit))
+    .slice(0, 10)
+    .reverse()
+)
+
+const chartOption = computed(() => ({
+  grid: { left: 8, right: 84, top: 8, bottom: 8, containLabel: true },
+  tooltip: {
+    trigger: 'axis',
+    axisPointer: { type: 'shadow' },
+    formatter: (items) => {
+      const it = items[0]
+      const row = topRows.value[it.dataIndex] || {}
+      return [
+        row.name,
+        `销售额：¥ ${money(row.salesAmount)}`,
+        `毛利：¥ ${money(row.grossProfit)}（${row.grossRate}%）`
+      ].join('<br/>')
+    }
+  },
+  xAxis: {
+    type: 'value',
+    axisLabel: { color: '#6b7280' },
+    splitLine: { lineStyle: { color: '#f1f3f6' } }
+  },
+  yAxis: {
+    type: 'category',
+    data: topRows.value.map((r) => r.name),
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: '#e5e7eb' } },
+    axisLabel: { color: '#4b5563', width: 120, overflow: 'truncate' }
+  },
+  series: [{
+    name: '毛利',
+    type: 'bar',
+    barMaxWidth: 16,
+    itemStyle: {
+      borderRadius: [0, 3, 3, 0],
+      // 负毛利单独标红，避免"排行第一"其实是亏损
+      color: (p) => (Number(p.value) < 0 ? '#f56c6c' : '#409eff')
+    },
+    label: {
+      show: true,
+      position: 'right',
+      color: '#6b7280',
+      formatter: (p) => money(p.value)
+    },
+    data: topRows.value.map((r) => Number(r.grossProfit) || 0)
+  }]
+}))
 
 function onChange(value) {
   emit('update:groupBy', value)

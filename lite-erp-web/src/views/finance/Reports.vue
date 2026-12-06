@@ -11,6 +11,9 @@
       <span class="muted">口径：销售额取已确认出库；毛利 = 销售额 - 出库成本；库存金额 = 数量 × 平均成本</span>
     </div>
 
+    <el-alert v-if="overview.scopeNote" class="scope-bar" type="info" :closable="false" show-icon
+      :title="scopeTitle" :description="overview.scopeNote" />
+
     <el-row :gutter="12">
       <el-col :span="6" v-for="card in cards" :key="card.label">
         <div class="kpi" :class="card.tone">
@@ -33,7 +36,7 @@
 
         <el-tab-pane label="库存周转" name="turnover">
           <el-alert type="info" :closable="false" show-icon
-            title="周转天数 = 库存金额 ÷ 日均出库成本（期初+期末/2 的简化口径）；「零出库」说明这批货压着没动" />
+            title="周转天数 = 库存金额 ÷ 日均出库成本（期初+期末/2 的简化口径）；「零出库」说明这批货压着没动。库存口径为全公司，不受个人数据范围限制" />
           <el-table :data="turnoverRows" border size="small" max-height="380" style="margin-top: 10px">
             <el-table-column prop="code" label="编码" width="120" />
             <el-table-column prop="name" label="物料" min-width="170" show-overflow-tooltip />
@@ -75,10 +78,14 @@
         </el-tab-pane>
 
         <el-tab-pane label="库龄分析" name="aging">
+          <el-alert type="info" :closable="false" show-icon
+            title="库龄按剩余批次入库时间计算，为全公司库存口径，不受个人数据范围限制" />
           <AgingTab :aging="aging" />
         </el-tab-pane>
 
         <el-tab-pane label="按日毛利" name="trend">
+          <EChart v-if="dailyRows.length" :option="dailyOption" :height="260" />
+          <div v-else class="muted" style="padding: 20px 0">所选期间没有出库单</div>
           <el-table :data="overview.dailyTrend || []" border size="small" max-height="380">
             <el-table-column prop="bizDate" label="日期" width="130" />
             <el-table-column prop="amount" label="销售额" width="150" align="right">
@@ -103,6 +110,7 @@ import TodayTab from './components/TodayTab.vue'
 import GrossTab from './components/GrossTab.vue'
 import MonthTrendTab from './components/MonthTrendTab.vue'
 import AgingTab from './components/AgingTab.vue'
+import EChart from '../../components/EChart.vue'
 
 const userStore = useUserStore()
 const can = (code) => userStore.can(code)
@@ -135,6 +143,54 @@ function money(v) {
 }
 
 const params = () => ({ startDate: range.value?.[0], endDate: range.value?.[1] })
+
+/** 后端按 sys_role.data_scope 过滤单据类指标，这里把口径摆在最上面，避免主管拿部门数当公司数 */
+const scopeTitle = computed(() => ({
+  ALL: '数据范围：全公司',
+  DEPT: '数据范围：本部门',
+  SELF: '数据范围：仅本人'
+}[overview.value.dataScope] || '数据范围：未知'))
+
+const dailyRows = computed(() => overview.value.dailyTrend || [])
+
+const dailyOption = computed(() => {
+  const rows = dailyRows.value
+  return {
+    grid: { left: 64, right: 24, top: 36, bottom: 32 },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (items) => {
+        const title = items[0]?.axisValue || ''
+        return [title, ...items.map((it) => `${it.marker}${it.seriesName}：¥ ${money(it.value)}`)].join('<br/>')
+      }
+    },
+    legend: { top: 0, itemWidth: 12, itemHeight: 8 },
+    xAxis: {
+      type: 'category',
+      data: rows.map((r) => String(r.bizDate || '').slice(5)),
+      axisTick: { show: false },
+      axisLabel: { color: '#6b7280' }
+    },
+    yAxis: { type: 'value', axisLabel: { color: '#6b7280' }, splitLine: { lineStyle: { color: '#f1f3f6' } } },
+    series: [
+      {
+        name: '销售额',
+        type: 'bar',
+        barMaxWidth: 22,
+        itemStyle: { color: '#409eff', borderRadius: [3, 3, 0, 0] },
+        data: rows.map((r) => Number(r.amount) || 0)
+      },
+      {
+        name: '毛利',
+        type: 'line',
+        smooth: true,
+        symbolSize: 5,
+        itemStyle: { color: '#67c23a' },
+        data: rows.map((r) => Number(r.gross) || 0)
+      }
+    ]
+  }
+})
 
 const cards = computed(() => {
   const o = overview.value
@@ -242,4 +298,5 @@ onMounted(loadAll)
 .kpi-label { color: #6b7280; font-size: 13px; }
 .kpi-value { font-size: 24px; font-weight: 600; margin: 6px 0 4px; }
 .kpi-sub { color: #9ca3af; font-size: 12px; }
+.scope-bar { margin-bottom: 12px; }
 </style>

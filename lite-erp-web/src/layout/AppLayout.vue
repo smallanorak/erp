@@ -20,6 +20,21 @@
           <template #title>经营看板</template>
         </el-menu-item>
 
+        <el-menu-item index="/wf/approvals" v-if="userStore.can('menu:workflow')">
+          <el-icon><Stamp /></el-icon>
+          <template #title>
+            <span class="menu-label">
+              <span>审批中心</span>
+              <span v-if="pendingCount > 0" class="menu-badge">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
+            </span>
+          </template>
+        </el-menu-item>
+
+        <el-menu-item index="/system/org" v-if="userStore.can('menu:staff')">
+          <el-icon><OfficeBuilding /></el-icon>
+          <template #title>组织架构</template>
+        </el-menu-item>
+
         <el-sub-menu index="md" v-if="userStore.can('menu:masterdata')">
           <template #title>
             <el-icon><Files /></el-icon>
@@ -81,6 +96,7 @@
           </template>
           <el-menu-item index="/system/users" v-if="userStore.can('sys:user')">用户管理</el-menu-item>
           <el-menu-item index="/system/roles" v-if="userStore.can('sys:role')">角色权限</el-menu-item>
+          <el-menu-item index="/wf/definitions" v-if="userStore.can('wf:config')">审批流程</el-menu-item>
           <el-menu-item index="/system/audit" v-if="userStore.can('sys:audit')">审计日志</el-menu-item>
           <el-menu-item index="/system/settings" v-if="userStore.can('sys:setting')">系统设置</el-menu-item>
           <el-menu-item index="/system/tenants" v-if="userStore.can('sys:tenant')">租户管理</el-menu-item>
@@ -138,9 +154,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
+import { workflowApi } from '../api'
 import FaqWidget from '../components/FaqWidget.vue'
 
 const route = useRoute()
@@ -148,8 +165,31 @@ const router = useRouter()
 const userStore = useUserStore()
 const collapsed = ref(false)
 const baseUrl = import.meta.env.BASE_URL
+const pendingCount = ref(0)
+let pendingTimer = null
 
-onMounted(() => userStore.refresh())
+// 侧边栏红点：进系统先拉一次，之后每 60 秒刷新，避免审批堆着没人看
+async function refreshPending() {
+  if (!userStore.can('menu:workflow')) return
+  try {
+    pendingCount.value = await workflowApi.pendingCount()
+  } catch (e) {
+    pendingCount.value = 0
+  }
+}
+
+onMounted(() => {
+  userStore.refresh()
+  refreshPending()
+  pendingTimer = setInterval(refreshPending, 60000)
+})
+
+onUnmounted(() => {
+  if (pendingTimer) clearInterval(pendingTimer)
+})
+
+// 审批完一单切到别的页面，红点要跟着走，不用等 60 秒轮询
+watch(() => route.path, refreshPending)
 
 function onCommand(cmd) {
   if (cmd === 'logout') {
@@ -289,5 +329,23 @@ function onManualCommand(cmd) {
   padding: 0;
   overflow-y: auto;
   background: var(--lite-bg);
+}
+
+.menu-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.menu-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
 }
 </style>

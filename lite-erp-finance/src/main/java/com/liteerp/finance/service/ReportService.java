@@ -2,6 +2,7 @@ package com.liteerp.finance.service;
 
 import com.liteerp.common.context.TenantContext;
 import com.liteerp.common.util.SqlMaps;
+import com.liteerp.framework.datascope.DataScopeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,6 +33,7 @@ import java.util.Map;
 public class ReportService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final DataScopeService dataScopeService;
 
     private Long tenant() {
         Long id = TenantContext.getTenantId();
@@ -51,27 +53,48 @@ public class ReportService {
         result.put("startDate", start.toString());
         result.put("endDate", end.toString());
 
-        Map<String, Object> sales = normalizeRow(jdbcTemplate.queryForMap("""
+        // 数据范围：单据类指标按创建人归属过滤（SELF 只看自己、DEPT 看本部门），
+        // 库存与往来款没有"人"的归属，保持全公司口径并在 scopeNote 里写清楚
+        List<Long> creators = dataScopeService.visibleCreatorIds();
+        String scope = dataScopeService.currentScope();
+        result.put("dataScope", scope);
+        result.put("scopeNote", DataScopeService.ALL.equals(scope)
+                ? "全部数据" : "单据类指标已按" + (DataScopeService.DEPT.equals(scope) ? "本部门" : "本人")
+                + "过滤；库存与往来款为全公司口径");
+
+        StringBuilder salesSql = new StringBuilder("""
                 select coalesce(sum(total_amount),0) as amount,
                        coalesce(sum(cost_amount),0) as cost,
                        count(1) as doc_count
                 from sal_shipment
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0
                   and shipment_date between ? and ?
-                """, tenantId, start, end));
-        Map<String, Object> returns = normalizeRow(jdbcTemplate.queryForMap("""
+                """);
+        List<Object> salesArgs = new ArrayList<>(List.of(tenantId, start, end));
+        appendCreatorFilter(salesSql, salesArgs, "created_by", creators);
+        Map<String, Object> sales = normalizeRow(jdbcTemplate.queryForMap(salesSql.toString(), salesArgs.toArray()));
+
+        StringBuilder returnSql = new StringBuilder("""
                 select coalesce(sum(total_amount),0) as amount,
                        coalesce(sum(cost_amount),0) as cost
                 from sal_return
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0
                   and return_date between ? and ?
-                """, tenantId, start, end));
-        Map<String, Object> purchase = normalizeRow(jdbcTemplate.queryForMap("""
+                """);
+        List<Object> returnArgs = new ArrayList<>(List.of(tenantId, start, end));
+        appendCreatorFilter(returnSql, returnArgs, "created_by", creators);
+        Map<String, Object> returns = normalizeRow(jdbcTemplate.queryForMap(returnSql.toString(), returnArgs.toArray()));
+
+        StringBuilder purchaseSql = new StringBuilder("""
                 select coalesce(sum(total_amount),0) as amount, count(1) as doc_count
                 from pur_receipt
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0
                   and receipt_date between ? and ?
-                """, tenantId, start, end));
+                """);
+        List<Object> purchaseArgs = new ArrayList<>(List.of(tenantId, start, end));
+        appendCreatorFilter(purchaseSql, purchaseArgs, "created_by", creators);
+        Map<String, Object> purchase = normalizeRow(
+                jdbcTemplate.queryForMap(purchaseSql.toString(), purchaseArgs.toArray()));
 
         BigDecimal salesAmount = dec(sales.get("amount")).subtract(dec(returns.get("amount")));
         BigDecimal salesCost = dec(sales.get("cost")).subtract(dec(returns.get("cost")));
@@ -107,15 +130,20 @@ public class ReportService {
                 """, tenantId, LocalDate.now()));
 
         // 本月毛利走势（按日），够画一条折线
-        result.put("dailyTrend", normalizeRows(jdbcTemplate.queryForList("""
+        StringBuilder trendSql = new StringBuilder("""
                 select shipment_date as biz_date,
                        sum(total_amount) as amount,
                        sum(total_amount - cost_amount) as gross
                 from sal_shipment
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0
                   and shipment_date between ? and ?
+                """);
+        List<Object> trendArgs = new ArrayList<>(List.of(tenantId, start, end));
+        appendCreatorFilter(trendSql, trendArgs, "created_by", creators);
+        trendSql.append("""
                 group by shipment_date order by shipment_date
-                """, tenantId, start, end)));
+                """);
+        result.put("dailyTrend", normalizeRows(jdbcTemplate.queryForList(trendSql.toString(), trendArgs.toArray())));
         return result;
     }
 
@@ -130,7 +158,7 @@ public class ReportService {
         LocalDate end = StringUtils.hasText(endDate) ? LocalDate.parse(endDate) : LocalDate.now();
         boolean byMaterial = "material".equalsIgnoreCase(groupBy);
 
-        String sql = byMaterial ? """
+        StringBuilder sql = new StringBuilder(byMaterial ? """
                 select i.material_code as code, i.material_name as name,
                        sum(i.qty) as qty,
                        sum(i.amount) as sales_amount,
@@ -140,8 +168,6 @@ public class ReportService {
                 join sal_shipment s on s.id = i.shipment_id and s.tenant_id = i.tenant_id and s.deleted = 0
                 where i.tenant_id = ? and s.status = 'CONFIRMED' and i.deleted = 0
                   and s.shipment_date between ? and ?
-                group by i.material_code, i.material_name
-                order by gross_profit desc
                 """ : """
                 select s.customer_name as name,
                        count(distinct s.id) as doc_count,
@@ -151,11 +177,18 @@ public class ReportService {
                 from sal_shipment s
                 where s.tenant_id = ? and s.status = 'CONFIRMED' and s.deleted = 0
                   and s.shipment_date between ? and ?
+                """);
+        List<Object> args = new ArrayList<>(List.of(tenant(), start, end));
+        appendCreatorFilter(sql, args, "s.created_by", dataScopeService.visibleCreatorIds());
+        sql.append(byMaterial ? """
+                group by i.material_code, i.material_name
+                order by gross_profit desc
+                """ : """
                 group by s.customer_name
                 order by gross_profit desc
-                """;
+                """);
         List<Map<String, Object>> rows = normalizeRows(new ArrayList<>(jdbcTemplate.queryForList(
-                sql, tenant(), start, end)));
+                sql.toString(), args.toArray())));
         for (Map<String, Object> row : rows) {
             BigDecimal amount = dec(row.get("salesAmount"));
             BigDecimal gross = dec(row.get("grossProfit"));
@@ -234,6 +267,7 @@ public class ReportService {
         args.add(tenant());
         args.add(start);
         args.add(end);
+        appendCreatorFilter(sql, args, "r.created_by", dataScopeService.visibleCreatorIds());
         if (materialId != null) {
             sql.append(" and i.material_id = ? ");
             args.add(materialId);
@@ -438,20 +472,34 @@ public class ReportService {
             byMonth.put(key, row);
         }
 
-        mergeMonthly(byMonth, "salesAmount", "salesCost", jdbcTemplate.queryForList("""
+        List<Long> creators = dataScopeService.visibleCreatorIds();
+        StringBuilder shipmentSql = new StringBuilder("""
                 select concat(year(shipment_date), '-', lpad(month(shipment_date), 2, '0')) as biz_month,
                        sum(total_amount) as amount, sum(cost_amount) as cost
                 from sal_shipment
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0 and shipment_date >= ?
+                """);
+        List<Object> shipmentArgs = new ArrayList<>(List.of(tenantId, firstMonth));
+        appendCreatorFilter(shipmentSql, shipmentArgs, "created_by", creators);
+        shipmentSql.append("""
                 group by concat(year(shipment_date), '-', lpad(month(shipment_date), 2, '0'))
-                """, tenantId, firstMonth), false);
-        mergeMonthly(byMonth, "salesAmount", "salesCost", jdbcTemplate.queryForList("""
+                """);
+        mergeMonthly(byMonth, "salesAmount", "salesCost",
+                jdbcTemplate.queryForList(shipmentSql.toString(), shipmentArgs.toArray()), false);
+
+        StringBuilder returnSql = new StringBuilder("""
                 select concat(year(return_date), '-', lpad(month(return_date), 2, '0')) as biz_month,
                        sum(total_amount) as amount, sum(cost_amount) as cost
                 from sal_return
                 where tenant_id = ? and status = 'CONFIRMED' and deleted = 0 and return_date >= ?
+                """);
+        List<Object> returnArgs = new ArrayList<>(List.of(tenantId, firstMonth));
+        appendCreatorFilter(returnSql, returnArgs, "created_by", creators);
+        returnSql.append("""
                 group by concat(year(return_date), '-', lpad(month(return_date), 2, '0'))
-                """, tenantId, firstMonth), true);
+                """);
+        mergeMonthly(byMonth, "salesAmount", "salesCost",
+                jdbcTemplate.queryForList(returnSql.toString(), returnArgs.toArray()), true);
 
         List<Map<String, Object>> rows = new ArrayList<>(byMonth.values());
         for (Map<String, Object> row : rows) {
@@ -480,6 +528,28 @@ public class ReportService {
                     ? dec(target.get(costKey)).subtract(cost)
                     : dec(target.get(costKey)).add(cost));
         }
+    }
+
+    /**
+     * 拼"可见创建人"条件。
+     *
+     * <p>creators 为 null 表示 ALL，不加条件；空列表表示这个人一张单据都看不到，
+     * 直接 1=0——如果图省事跳过条件，就会从"什么都没权限"变成"什么都能看"。</p>
+     */
+    private void appendCreatorFilter(StringBuilder sql, List<Object> args, String column, List<Long> creators) {
+        if (creators == null) {
+            return;
+        }
+        if (creators.isEmpty()) {
+            sql.append(" and 1 = 0 ");
+            return;
+        }
+        sql.append(" and ").append(column).append(" in (");
+        for (int i = 0; i < creators.size(); i++) {
+            sql.append(i == 0 ? "?" : ", ?");
+        }
+        sql.append(") ");
+        args.addAll(creators);
     }
 
     private String key(Object warehouseId, Object materialId) {

@@ -230,6 +230,46 @@ export const exportApi = {
   priceTrend: (params) => downloadExcel('/fin/reports/price-trend/export', params, '采购价格趋势')
 }
 
+// ---------- 组织架构 ----------
+export const orgApi = {
+  deptTree: () => request.get('/system/depts/tree'),
+  depts: () => request.get('/system/depts'),
+  saveDept: (data) => request.post('/system/depts', data),
+  removeDept: (id) => request.delete(`/system/depts/${id}`),
+  employees: (params) => request.get('/system/employees', { params }),
+  saveEmployee: (data) => request.post('/system/employees', data),
+  removeEmployee: (id) => request.delete(`/system/employees/${id}`),
+  // 个人资料：登录即可访问，不依赖 sys:employee，且只开放联系方式
+  myProfile: () => request.get('/system/employees/me'),
+  saveMyProfile: (data) => request.post('/system/employees/me', data),
+  // 人员下拉：传 roleCode 先按角色筛人，用于审批节点"选角色 → 选人"
+  userOptions: (params) => request.get('/system/users/options', { params }),
+  roleOptions: () => request.get('/system/roles/options')
+}
+
+// ---------- 审批流 ----------
+export const workflowApi = {
+  definitions: () => request.get('/workflow/definitions'),
+  bizTypes: (excludeDefId) =>
+    request.get('/workflow/definitions/biz-types', { params: { excludeDefId } }),
+  saveDefinition: (data) => request.post('/workflow/definitions', data),
+  toggleDefinition: (id, enabled) =>
+    request.post(`/workflow/definitions/${id}/toggle`, null, { params: { enabled } }),
+  removeDefinition: (id) => request.delete(`/workflow/definitions/${id}`),
+
+  pending: (params) => request.get('/workflow/tasks/pending', { params }),
+  handled: (params) => request.get('/workflow/tasks/handled', { params }),
+  pendingCount: () => request.get('/workflow/tasks/pending-count'),
+  approve: (id, comment) => request.post(`/workflow/tasks/${id}/approve`, { comment }),
+  // mode: PREV 退回上一节点（默认） / INITIATOR 打回整单
+  reject: (id, comment, mode) => request.post(`/workflow/tasks/${id}/reject`, { comment, mode }),
+
+  instances: (params) => request.get('/workflow/instances', { params }),
+  instanceDetail: (id) => request.get(`/workflow/instances/${id}`),
+  instanceByBiz: (params) => request.get('/workflow/instances/by-biz', { params }),
+  withdraw: (id) => request.post(`/workflow/instances/${id}/withdraw`)
+}
+
 // ---------- 批次效期 ----------
 export const batchApi = {
   list: (params) => request.get('/inv/batches', { params }),

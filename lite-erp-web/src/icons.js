@@ -21,6 +21,7 @@ import {
   Files,
   Fold,
   Link,
+  OfficeBuilding,
   Plus,
   Printer,
   Refresh,
@@ -28,6 +29,7 @@ import {
   Sell,
   Setting,
   ShoppingCart,
+  Stamp,
   Upload,
   View,
   Wallet
@@ -49,6 +51,7 @@ const USED_ICONS = {
   Files,
   Fold,
   Link,
+  OfficeBuilding,
   Plus,
   Printer,
   Refresh,
@@ -56,6 +59,7 @@ const USED_ICONS = {
   Sell,
   Setting,
   ShoppingCart,
+  Stamp,
   Upload,
   View,
   Wallet
