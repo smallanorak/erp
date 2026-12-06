@@ -33,7 +33,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: liteerp/server:${LITEERP_VERSION:-latest}
+    # 默认直接拉 CI 发布的镜像（tag 形如 v1.9.0，与 git tag 一致）；
+    # 需要本地改代码构建时加 --build，compose 会覆盖同名镜像
+    image: ${LITEERP_IMAGE:-ghcr.io/smallanorak/liteerp}:${LITEERP_VERSION:-latest}
     container_name: lite-erp-server
     restart: unless-stopped
     depends_on:
@@ -54,7 +56,7 @@ services:
       # FAQ Platform 接入（智能问答）。base-url 指向 FAQ Platform 的服务地址，不含尾部斜杠；
       # app-id / app-secret 与 FAQ Platform 管理端签发的接入应用一致。
       LITEERP_FAQ_ENABLED: ${LITEERP_FAQ_ENABLED:-true}
-      LITEERP_FAQ_BASE_URL: ${LITEERP_FAQ_BASE_URL:-http://localhost:8080}
+      LITEERP_FAQ_BASE_URL: ${LITEERP_FAQ_BASE_URL:-}
       LITEERP_FAQ_APP_ID: ${LITEERP_FAQ_APP_ID:-demo-app}
       LITEERP_FAQ_APP_SECRET: ${LITEERP_FAQ_APP_SECRET:-demo-secret-please-change}
       JAVA_OPTS: "-Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"

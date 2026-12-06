@@ -115,6 +115,25 @@ docker compose -f deploy/docker-compose.yml logs -f server
 
 不再需要手工 `npm run build` 再拷 `dist/`——`Dockerfile.web` 自带 `node build → nginx` 两阶段，并内置 `nginx.conf`。
 
+### 4.1 用 CI 发布的后端镜像（服务器上不用装 JDK / Maven）
+
+打 `v*` tag 时 CI 会把后端镜像推到 GHCR：`ghcr.io/smallanorak/liteerp`，tag 与 git tag 同名（`v1.9.0`），另有一个 `latest`。服务器要的是"能拉就拉、拉不到再编"，所以在 `deploy/.env` 里把版本写死：
+
+```ini
+LITEERP_VERSION=v1.9.0   # 与 git tag 同名，带 v 前缀；留空则取 latest
+```
+
+```bash
+# 只拉镜像启动（web 镜像仍在本地构建，因为前端产物随仓库走）
+docker compose -f deploy/docker-compose.yml pull server
+docker compose -f deploy/docker-compose.yml up -d
+
+# 想强制本地编译（改过后端代码）时仍用 --build
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+版本号要三处一致才不出现"代码是新的、镜像还是旧的"：`pom.xml` 的 `<version>`、git tag、`.env` 的 `LITEERP_VERSION`。发版时按这个顺序改完再 `git tag`。
+
 访问 `http://服务器IP/`。需要初始数据（可选）：
 
 ```bash
@@ -274,10 +293,14 @@ curl -H "Authorization: Bearer $TOKEN" \
 ## 九、升级
 
 ```bash
-# 1. 先备份
-# 2. 替换 jar（或 docker compose pull / rebuild）
+# 1. 先备份（python3 scripts/backup.py --out backups）
+# 2. 改 deploy/.env 的 LITEERP_VERSION 到新 tag，拉新镜像
+docker compose -f deploy/docker-compose.yml pull server
 # 3. 重启，Flyway 会自动执行新增的迁移脚本
-docker compose up -d --build server
+docker compose -f deploy/docker-compose.yml up -d
+
+# 现场改过后端代码、要走本地构建时
+docker compose -f deploy/docker-compose.yml up -d --build server
 ```
 
 约定：**迁移脚本只增不改**。已经发布过的 `V*.sql` 不允许修改，否则老库升级会校验失败。升级失败时 Flyway 会中止启动，此时用备份回滚，不要手工改 `flyway_schema_history`。

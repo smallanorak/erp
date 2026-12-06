@@ -28,6 +28,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -518,17 +519,14 @@ public class InventoryService {
                 select count(1) from inv_stock s join md_material m on m.id = s.material_id and m.tenant_id = s.tenant_id
                 where s.deleted = 0 and m.deleted = 0 and m.safety_stock > 0 and s.qty < m.safety_stock and s.tenant_id = ?
                 """, tenantId));
-        java.time.LocalDate monthStart = java.time.LocalDate.now().withDayOfMonth(1);
-        result.put("purchaseMonth", queryScalar("""
-                select coalesce(sum(total_amount),0) from pur_order
-                where deleted = 0 and status in ('CONFIRMED','CLOSED') and tenant_id = ?
-                  and order_date >= ?
-                """, tenantId, monthStart));
-        result.put("salesMonth", queryScalar("""
-                select coalesce(sum(total_amount),0) from sal_order
-                where deleted = 0 and status in ('CONFIRMED','CLOSED') and tenant_id = ?
-                  and order_date >= ?
-                """, tenantId, monthStart));
+        // 本月 / 上月同期口径：自然月整月，不为未来日期留口子
+        LocalDate monthStart = LocalDate.now().withDayOfMonth(1);
+        LocalDate nextMonthStart = monthStart.plusMonths(1);
+        LocalDate prevMonthStart = monthStart.minusMonths(1);
+        result.put("purchaseMonth", orderAmount("pur_order", tenantId, monthStart, nextMonthStart));
+        result.put("purchasePrevMonth", orderAmount("pur_order", tenantId, prevMonthStart, monthStart));
+        result.put("salesMonth", orderAmount("sal_order", tenantId, monthStart, nextMonthStart));
+        result.put("salesPrevMonth", orderAmount("sal_order", tenantId, prevMonthStart, monthStart));
         result.put("receivable", queryScalar("""
                 select coalesce(sum(balance),0) from fin_ar_ap
                 where deleted = 0 and type = 'AR' and status not in ('SETTLED','REVERSED') and tenant_id = ?
@@ -543,6 +541,17 @@ public class InventoryService {
     private BigDecimal queryScalar(String sql, Object... args) {
         BigDecimal value = jdbcTemplate.queryForObject(sql, BigDecimal.class, args);
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    /**
+     * 某张单据表在 [from, to) 区间内的已确认金额合计。
+     *
+     * <p>表名由调用方传入常量（pur_order / sal_order），不接受外部输入，不做拼接转义。</p>
+     */
+    private BigDecimal orderAmount(String table, Long tenantId, LocalDate from, LocalDate to) {
+        return queryScalar("select coalesce(sum(total_amount),0) from " + table
+                + " where deleted = 0 and status in ('CONFIRMED','CLOSED') and tenant_id = ?"
+                + " and order_date >= ? and order_date < ?", tenantId, from, to);
     }
 
     /** 某批次在指定仓库的当前余量（流水聚合，非独立余额表） */

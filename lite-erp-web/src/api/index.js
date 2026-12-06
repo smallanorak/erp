@@ -19,7 +19,9 @@ export const roleApi = {
 function masterData(resource) {
   return {
     page: (params) => request.get(`/md/${resource}`, { params }),
-    list: () => request.get(`/md/${resource}/list`),
+    // 不传参时后端返回前 200 条；搜索场景传 keyword + limit，避免把整表拉进内存
+    list: (params) => request.get(`/md/${resource}/list`, { params }),
+    search: (keyword, limit = 50) => request.get(`/md/${resource}/list`, { params: { keyword, limit } }),
     detail: (id) => request.get(`/md/${resource}/${id}`),
     save: (data) => request.post(`/md/${resource}`, data),
     remove: (id) => request.delete(`/md/${resource}/${id}`),
@@ -46,7 +48,7 @@ export const purchaseApi = {
   orders: (params) => request.get('/pur/orders', { params }),
   orderDetail: (id) => request.get(`/pur/orders/${id}`),
   saveOrder: (data) => request.post('/pur/orders', data),
-  confirmOrder: (id) => request.post(`/pur/orders/${id}/confirm`),
+  confirmOrder: (id, config) => request.post(`/pur/orders/${id}/confirm`, null, config),
   closeOrder: (id) => request.post(`/pur/orders/${id}/close`),
   cancelOrder: (id) => request.post(`/pur/orders/${id}/cancel`),
   deleteOrder: (id) => request.delete(`/pur/orders/${id}`),
@@ -66,7 +68,7 @@ export const salesApi = {
   orders: (params) => request.get('/sal/orders', { params }),
   orderDetail: (id) => request.get(`/sal/orders/${id}`),
   saveOrder: (data) => request.post('/sal/orders', data),
-  confirmOrder: (id) => request.post(`/sal/orders/${id}/confirm`),
+  confirmOrder: (id, config) => request.post(`/sal/orders/${id}/confirm`, null, config),
   closeOrder: (id) => request.post(`/sal/orders/${id}/close`),
   cancelOrder: (id) => request.post(`/sal/orders/${id}/cancel`),
   deleteOrder: (id) => request.delete(`/sal/orders/${id}`),

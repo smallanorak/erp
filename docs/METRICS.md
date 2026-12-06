@@ -9,6 +9,23 @@
 - 多租户隔离由 `tenant_id` 保证，任何指标都只统计当前账套。
 - 金额单位是元，前端展示保留两位小数，后端比较用 `BigDecimal`（4 位中间精度，输出再 round）。
 
+## 经营看板
+
+看板 8 张卡的数字来自 `GET /api/inv/summary`，一次请求给全，避免八个接口各自为政：
+
+| 卡片 | 字段 | 口径 |
+| --- | --- | --- |
+| 本月采购额 | `purchaseMonth` | `pur_order.total_amount`，`status in (CONFIRMED, CLOSED)`，按 `order_date` 落在**本自然月** |
+| 本月销售额 | `salesMonth` | 同上，表为 `sal_order` |
+| 库存金额 | `stockAmount` | `sum(inv_stock.qty × avg_cost)`，实时结存 |
+| 低库存物料 | `warningCount` | `safety_stock > 0 且 qty < safety_stock` 的库存行数，安全库存为 0 的物料不参与 |
+| 应收未收 | `receivable` | `fin_ar_ap.balance`，`type = AR`，排除 `SETTLED` / `REVERSED` |
+| 应付未付 | `payable` | 同上，`type = AP` |
+| 库存总量 | `stockQty` | `sum(inv_stock.qty)` |
+| 在管物料 | `materialCount` | `md_material` 中 `status = 1` 的条数 |
+
+**环比**（`purchasePrevMonth` / `salesPrevMonth`）：本月整月对比**上一个自然月整月**，两边都用 `[月初, 次月初)` 半开区间，不把未来日期的单据算进来。上月为 0 时前端显示「上月无成交」而不是画一个 ∞ 或 -100%；变化幅度小于 0.05% 视为持平。看板上的采购/销售口径是**订单金额**，不是出库/入库金额——它回答"这个月下了多少单"，与报表里的"已发货销售额"不是同一个数，别拿来互相对账。
+
 ## 销售
 
 | 指标 | 来源 | 口径 |

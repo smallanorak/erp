@@ -20,6 +20,7 @@
         <module>lite-erp-inventory</module>
         <module>lite-erp-finance</module>
         <module>lite-erp-workflow</module>
+        <module>lite-erp-assistant</module>
         <module>lite-erp-purchase</module>
         <module>lite-erp-sales</module>
         <module>lite-erp-server</module>
@@ -96,6 +97,11 @@
             <dependency>
                 <groupId>com.liteerp</groupId>
                 <artifactId>lite-erp-sales</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.liteerp</groupId>
+                <artifactId>lite-erp-assistant</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

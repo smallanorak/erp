@@ -42,6 +42,10 @@
             <groupId>com.liteerp</groupId>
             <artifactId>lite-erp-sales</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.liteerp</groupId>
+            <artifactId>lite-erp-assistant</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

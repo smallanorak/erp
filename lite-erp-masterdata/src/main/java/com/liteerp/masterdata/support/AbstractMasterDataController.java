@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,10 +44,25 @@ public abstract class AbstractMasterDataController<T extends CodedEntity,
         return Result.ok(service().pageData(query));
     }
 
-    @Operation(summary = "启用的全量列表，供单据下拉选择")
+    /**
+     * 启用的候选列表，供单据页下拉选择。
+     *
+     * <p>历史实现返回全量，物料上万条时每个单据页进页面就把一万行拉进内存。
+     * 现在支持 keyword 远程检索与 limit 截断；不传参时仍返回前 200 条，
+     * 对旧调用方向后兼容。</p>
+     */
+    @Operation(summary = "启用列表，供单据下拉选择（支持 keyword 检索与 limit 截断）")
     @GetMapping("/list")
-    public Result<List<T>> list() {
-        return Result.ok(service().list(new QueryWrapper<T>().eq("status", 1).orderByAsc("code")));
+    public Result<List<T>> list(@RequestParam(required = false) String keyword,
+                                @RequestParam(defaultValue = "200") int limit) {
+        QueryWrapper<T> wrapper = new QueryWrapper<T>().eq("status", 1).orderByAsc("code");
+        if (StringUtils.hasText(keyword)) {
+            String kw = "%" + keyword.trim() + "%";
+            wrapper.and(w -> w.like("code", kw).or().like("name", kw));
+        }
+        // limit 只取钳位后的整数，用户原串不进 SQL
+        wrapper.last("limit " + Math.min(Math.max(limit, 1), 500));
+        return Result.ok(service().list(wrapper));
     }
 
     @Operation(summary = "详情")

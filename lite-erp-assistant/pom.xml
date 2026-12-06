@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.liteerp</groupId>
+        <artifactId>lite-erp</artifactId>
+        <version>1.9.0</version>
+    </parent>
+
+    <artifactId>lite-erp-assistant</artifactId>
+    <name>lite-erp-assistant</name>
+    <description>智能助手：FAQ 中台接入、本地兜底语料、限流与内容护栏</description>
+
+    <dependencies>
+        <!-- 仅依赖技术底座：助手不碰任何业务域，业务侧通过 HTTP 契约访问 -->
+        <dependency>
+            <groupId>com.liteerp</groupId>
+            <artifactId>lite-erp-framework</artifactId>
+        </dependency>
+    </dependencies>
+</project>

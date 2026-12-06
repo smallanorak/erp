@@ -11,10 +11,16 @@
       <div class="stat-card">
         <div class="label">本月采购额</div>
         <div class="value">{{ money(summary.purchaseMonth) }}</div>
+        <div class="delta" :class="deltaClass(summary.purchaseMonth, summary.purchasePrevMonth)">
+          {{ deltaText(summary.purchaseMonth, summary.purchasePrevMonth) }}
+        </div>
       </div>
       <div class="stat-card">
         <div class="label">本月销售额</div>
         <div class="value">{{ money(summary.salesMonth) }}</div>
+        <div class="delta" :class="deltaClass(summary.salesMonth, summary.salesPrevMonth)">
+          {{ deltaText(summary.salesMonth, summary.salesPrevMonth) }}
+        </div>
       </div>
       <div class="stat-card">
         <div class="label">库存金额</div>
@@ -109,6 +115,23 @@ function num(v) {
   return Number(v || 0).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
 }
 
+/** 环比：本月整月 vs 上月整月，口径见 METRICS.md */
+function deltaText(cur, prev) {
+  const c = Number(cur || 0)
+  const p = Number(prev || 0)
+  if (!p && !c) return '与上月持平'
+  if (!p) return '上月无成交'
+  const rate = ((c - p) / p) * 100
+  if (Math.abs(rate) < 0.05) return '与上月持平'
+  return `较上月 ${rate > 0 ? '+' : ''}${rate.toFixed(1)}%`
+}
+function deltaClass(cur, prev) {
+  const c = Number(cur || 0)
+  const p = Number(prev || 0)
+  if (!p || Math.abs((c - p) / p) < 0.0005) return 'flat'
+  return c > p ? 'up' : 'down'
+}
+
 async function load() {
   loading.value = true
   try {
@@ -138,5 +161,19 @@ onMounted(async () => {
 }
 .quick .el-button {
   margin-left: 0;
+}
+.delta {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.delta.up {
+  color: #2ea44f;
+}
+.delta.down {
+  color: #e6533c;
+}
+.delta.flat {
+  color: #909399;
 }
 </style>

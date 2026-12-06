@@ -17,6 +17,37 @@
 
 默认账套编码：`demo`（登录页「账套」可留空，用户名全局唯一时会自动定位）。
 
+## 每日自动重置
+
+演示站是公开可点的，访客改密码、留半截单据是常态。服务器每天 04:00 跑一次 `scripts/demo_reset.py`，把账套拉回开箱状态：
+
+```bash
+# 演示服务器 crontab
+0 4 * * * cd /opt/liteerp && python3 scripts/demo_reset.py --seed >> /var/log/liteerp-reset.log 2>&1
+```
+
+脚本做四件事，顺序固定：
+
+1. 用管理员登录（`LITEERP_ADMIN_PASSWORD` 可覆盖默认口令）；
+2. 给了 `--baseline` 就先调 `scripts/restore.py` 回到基准备份，没给则跳过；
+3. `--seed` 时调 `scripts/seed_demo_business.py` 重建演示业务数据（按 `remark` 幂等，不会重复堆单）；
+4. 把 5 个演示账号口令复位为 `Demo@2026`（走 `/api/system/users/{id}/reset-password`，不直连数据库），再造一次登录验证并打印结果。
+
+手工执行：
+
+```bash
+python3 scripts/demo_reset.py --dry-run                          # 先看会做什么
+python3 scripts/demo_reset.py --base-url http://www.nohub.site/erp --seed
+python3 scripts/demo_reset.py --baseline backups/demo-golden.zip --seed
+```
+
+两点限制要清楚：
+
+- MySQL 部署下 `restore.py` 只能把 `restore.sql` 导出来，需要 DBA 侧导入，脚本会明确提示，不会假装恢复成功；
+- 登录失败锁定是进程内计数（`LoginAttemptService`），脚本不动它，怀疑被锁就重启服务。
+
+## 账号被改密后的应急手段
+
 ## 权限差异说明
 
 同一份菜单，不同角色进入后可见项不同，适合演示 RBAC：
@@ -27,9 +58,9 @@
 - `FINANCE`：应收应付、发票、结算、财务单据关联
 - `ADMIN`：以上全部 + 用户/角色/租户/系统设置
 
-## 账号被改密后的恢复办法
+## 账号被改密后的恢复办法（自动重置失效时）
 
-演示环境的账号可能被访客改掉密码，导致后续无法登录。恢复方式（需要数据库权限）：
+正常情况交给 `scripts/demo_reset.py`；下面是它跑不动时的兜底，需要数据库权限：
 
 ```sql
 -- 重置为初始口令并清除强制改密标记（Demo@2026 的 bcrypt 值）

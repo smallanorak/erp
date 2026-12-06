@@ -41,8 +41,9 @@
       <el-table :data="form.items" border size="small">
         <el-table-column label="物料" min-width="220">
           <template #default="{ row }">
-            <el-select v-model="row.materialId" filterable style="width: 100%" @change="(v) => onMaterialChange(row, v)">
-              <el-option v-for="m in materials" :key="m.id" :label="`${m.code} ${m.name}`" :value="m.id" />
+            <el-select v-model="row.materialId" filterable remote :remote-method="searchMaterials"
+                style="width: 100%" @change="(v) => onMaterialChange(row, v)">
+              <el-option v-for="m in materialOptions" :key="m.id" :label="`${m.code} ${m.name}`" :value="m.id" />
             </el-select>
           </template>
         </el-table-column>
@@ -53,14 +54,32 @@
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="数量" width="130">
-          <template #default="{ row }">
-            <el-input-number v-model="row.qty" :min="0.0001" :precision="4" :controls="false" style="width: 100%" />
+        <el-table-column label="数量" width="145">
+          <template #default="{ row, $index }">
+            <el-input-number
+              v-model="row.qty"
+              :min="0.0001"
+              :precision="4"
+              :controls="false"
+              style="width: 100%"
+              @keyup.enter="addRowIfLast($index)"
+              @keydown.ctrl.d.prevent="duplicateRow($index)"
+            />
+            <div v-if="qtyError(row)" class="field-error">{{ qtyError(row) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="单价" width="160">
-          <template #default="{ row }">
-            <el-input-number v-model="row.price" :min="0" :precision="4" :controls="false" style="width: 100%" />
+        <el-table-column label="单价" width="175">
+          <template #default="{ row, $index }">
+            <el-input-number
+              v-model="row.price"
+              :min="0"
+              :precision="4"
+              :controls="false"
+              style="width: 100%"
+              @keyup.enter="addRowIfLast($index)"
+              @keydown.ctrl.d.prevent="duplicateRow($index)"
+            />
+            <div v-if="priceError(row)" class="field-error">{{ priceError(row) }}</div>
             <div v-if="lastDealText(row)" class="last-deal">
               上次 {{ lastDealText(row) }}
               <el-button link type="primary" size="small" @click="applyLastDeal(row)">套用</el-button>
@@ -103,6 +122,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { salesApi } from '../../../api'
+import { useMaterialPool } from '../../../composables/useMaterialPool'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -113,6 +133,10 @@ const props = defineProps({
   materials: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
+
+// 物料候选：首屏 200 条 + 关键字远程补齐，避免物料上万时把整表拉进内存
+const { pool: materialPool, options: materialOptions, search: searchMaterials, ensure: ensureMaterials } =
+  useMaterialPool(computed(() => props.materials))
 
 const emptyForm = () => ({
   id: null,
@@ -198,7 +222,7 @@ function floorInInputUnit(row) {
 
 // ---------- 多单位 ----------
 function materialOf(row) {
-  return props.materials.find((m) => m.id === row.materialId)
+  return materialPool.value.get(row.materialId)
 }
 
 function unitOptions(row) {
@@ -224,7 +248,7 @@ function mainQtyText(row) {
 }
 
 function onMaterialChange(row, materialId) {
-  const material = props.materials.find((m) => m.id === materialId)
+  const material = materialPool.value.get(materialId)
   if (!material) return
   row.unit = material.unitName
   row._rate = 1
@@ -236,6 +260,35 @@ function onMaterialChange(row, materialId) {
 
 function money(v) {
   return Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+// ---------- 明细录入：键盘流 + 字段级校验 ----------
+/** 只在选了物料之后校验，避免刚新增的空行一片红 */
+function qtyError(row) {
+  if (!row.materialId) return ''
+  const qty = Number(row.qty)
+  if (!Number.isFinite(qty) || qty <= 0) return '数量需大于 0'
+  return ''
+}
+
+function priceError(row) {
+  if (!row.materialId) return ''
+  const price = Number(row.price)
+  if (!Number.isFinite(price) || price < 0) return '单价不能为负'
+  return ''
+}
+
+/** 在最后一行按回车直接续一行，手不用离开键盘 */
+function addRowIfLast(index) {
+  if (index !== form.items.length - 1) return
+  form.items.push({ materialId: null, qty: 1, price: 0, unit: '', _rate: 1 })
+}
+
+/** Ctrl+D 复制当前行到下一行（保留物料、单位、数量、单价） */
+function duplicateRow(index) {
+  const src = form.items[index]
+  if (!src) return
+  form.items.splice(index + 1, 0, { ...src })
 }
 
 async function init() {
@@ -257,6 +310,8 @@ async function init() {
         _rate: Number(i.inputRate ?? 1)
       }))
     })
+    // 物料总量超过首屏上限时，旧单里的物料可能不在候选池里，按编码补回来
+    await ensureMaterials(data.items)
   } else {
     form.customerId = props.customers[0]?.id || null
     form.warehouseId = props.warehouses[0]?.id || null
@@ -277,6 +332,11 @@ async function save() {
   if (!form.customerId) return ElMessage.warning('请选择客户')
   if (!form.items.length || form.items.some((i) => !i.materialId)) {
     return ElMessage.warning('请补全明细行')
+  }
+  // 字段级错误已经在行下标红，这里只拦一次并说明有几处
+  const badRows = form.items.filter((row) => qtyError(row) || priceError(row))
+  if (badRows.length) {
+    return ElMessage.warning(`有 ${badRows.length} 行数量或单价不合法，已在对应字段下方标红`)
   }
   saving.value = true
   try {
@@ -328,5 +388,11 @@ async function save() {
   margin-top: 2px;
   font-size: 12px;
   line-height: 1.3;
+}
+.field-error {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #e6533c;
 }
 </style>
