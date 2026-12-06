@@ -214,7 +214,14 @@ function onAvatarClick() {
     moved = false
     return
   }
-  railOpen.value = !railOpen.value
+  if (railOpen.value) {
+    // 收起悬浮栏时把面板一起关掉：面板顶部可能被视口截断，只剩这里能点
+    railOpen.value = false
+    panelOpen.value = false
+    feedbackOpen.value = false
+    return
+  }
+  railOpen.value = true
 }
 
 // ==================== 面板与操作 ====================
