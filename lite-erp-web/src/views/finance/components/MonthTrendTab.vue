@@ -39,7 +39,8 @@ function money(v) {
 const option = computed(() => {
   const rows = props.rows || []
   return {
-    grid: { left: 64, right: 56, top: 36, bottom: 32 },
+    // 右侧留出百分比轴的宽度，同时避开右下角的智能客服悬浮球，别把刻度压住
+    grid: { left: 64, right: 92, top: 36, bottom: 32 },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
