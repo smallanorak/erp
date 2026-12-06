@@ -395,3 +395,56 @@ alter table md_supplier add column owner_user_id bigint;
 ## 10. 附：与第一版实现的对照
 
 第一版已实现且可保留的部分：`WfBizHandler` 扩展点、`ObjectProvider` 打破循环依赖、审批人解析放在系统域（`OrgWfAssigneeResolver`）、单据 `PENDING` 状态、提交即"配了流程走审批、没配直接过账"的单按钮交互。这些是骨架，后续扩展不需要推翻。
+---
+
+## 11. 第二轮收敛（P0 / P1）
+
+第一轮把主线跑通后，又按"会不会让单据卡住、会不会让口径骗人"两个标准过了一遍，本轮落地的六项：
+
+### P0-1 前端发布改为版本目录
+
+`/srv/nohub/build.sh` 原来是 `rsync -a --delete` 直接覆盖 `/var/www/liteerp-web`。`--delete` 会把上一版 hash 的 chunk 当场删掉，用户没关的标签页一点菜单就报 `Invalid or unexpected token`，而且没有回退余地。
+
+现在：每次发布写入 `/var/www/liteerp-releases/<时间戳>/`，再原子切换 `/var/www/liteerp-web` 这个软链（`ln -sfn` + `mv -Tf`，rename 语义），保留最近 3 个版本；`build.sh rollback-web` 一键回到上一版。首次切换会把原实体目录原样留存为 `seed-<时间戳>`。
+
+### P0-2 账号停用移交待办
+
+账号一停用，审批人解析就查不到这个人，他名下的 `PENDING` 待办会永远挂着——申请人不改、管理员不能代批，最后只剩撤单重提。
+
+`WfEngineService.handoverPendingOf(userId, reason)` 的处理顺序：
+
+1. 同节点还有别人待处理 → 作废这一条（并签本来一个人通过就够）
+2. 否则转给同节点解析出的其他审批人（排除离职者与申请人）
+3. 都接不住 → 整单退回发起人，单据回到可编辑状态
+
+挂在 `SysUserService.saveUser`（1→0 停用）与 `deleteUser` 上。作废与转办都带 `status='PENDING'` 条件，避免把刚被处理掉的任务改坏。
+
+### P1-3 指标口径契约
+
+库存周转、库龄本质是仓级事实，没有"人"的归属，按个人数据范围切会让数据残缺。所以不补 owner 维度，而是把口径变成后端契约：
+
+```
+GET /api/fin/reports/overview
+  metricScopes: { sales/purchase/gross/priceTrend: SCOPE, turnover/aging: COMPANY }
+  metricScopeNotes: { turnover: "...", aging: "..." }
+```
+
+前端只按字段渲染提示，不再各自写死一句"全公司口径"。
+
+### P1-4 审批引擎测试
+
+`WfEngineTest`（mock mapper，不起 Spring 上下文）覆盖四条会静默出错的判定：自我审批被拒（7006）、重复点通过（7002）、同层有人时作废待办、无人可接时退回发起人。
+
+### P1-5 超时提醒
+
+V21 给 `wf_task` 加 `remind_count` / `last_remind_at` 与 `(tenant_id, status, created_at)` 索引。`WfReminderJob` 按账套遍历，把超过 `liteerp.workflow.overdue-hours`（默认 24）且距上次提醒超过 `remind-interval-hours`（默认 24）的待办记一次提醒。
+
+只记账不发消息：通知渠道因租户而异，接渠道时在 `remindTenant` 里取到这批任务再发，不用改表。待办列表新增 `overdueHours`（仅超时才给值）与 `remindCount`，前端标"超时 Nh"。
+
+### P1-6 审批与单据互跳
+
+审批详情按 `bizType` 给"查看单据明细"入口（`PUR_ORDER → /pur/orders`、`SAL_ORDER → /sal/orders`，且要求对应菜单权限），带 `?id=` 过去时列表页直接打开明细弹窗。
+
+### 仍未做
+
+催办推送渠道、转办/加签、审批时效报表、条件分支与会签表达式。这些是功能增量，不是缺陷。
