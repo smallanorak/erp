@@ -2,6 +2,7 @@ package com.liteerp.framework.config;
 
 import com.liteerp.framework.security.JwtAuthFilter;
 import com.liteerp.framework.security.JwtTokenProvider;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -60,6 +61,10 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(reg -> reg
+                        // 异步派发（SSE/DeferredResult）与错误页派发不再走鉴权：
+                        // 这两次派发时 SecurityContext 已不在，响应也已提交，再判权限只会抛
+                        // AccessDenied 并盖掉真实结果
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(WHITE_LIST).permitAll()
                         // 指标里有 SQL 耗时、连接池、JVM 细节，只给管理员看

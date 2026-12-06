@@ -68,5 +68,5 @@ logging:
     root: info
     com.liteerp: info
   pattern:
-    # traceId 直接进日志行，用户报错时把响应里的 traceId 发过来即可定位
-    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{28} - %msg%n"
+    # 标准行：时间 线程 级别 [traceId] logger - 消息，便于按行 grep/筛选
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] %logger{40} - %msg%n"
