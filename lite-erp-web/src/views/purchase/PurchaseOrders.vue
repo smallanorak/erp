@@ -68,12 +68,14 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { purchaseApi, supplierApi, warehouseApi, materialApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import PurchaseOrderDialog from './components/PurchaseOrderDialog.vue'
 import ReceiptDialog from './components/ReceiptDialog.vue'
 import PurchaseOrderDetailDialog from './components/PurchaseOrderDetailDialog.vue'
 
+const route = useRoute()
 const userStore = useUserStore()
 const can = (code) => userStore.can(code)
 
@@ -161,7 +163,19 @@ onMounted(async () => {
   suppliers.value = await supplierApi.list()
   warehouses.value = await warehouseApi.list()
   materials.value = await materialApi.list()
+  await openFromQuery()
 })
+
+/** 从审批中心带 ?id= 跳过来时，直接开明细，省掉再按单号搜一遍 */
+async function openFromQuery() {
+  const id = Number(route.query.id)
+  if (!id) return
+  try {
+    await openDetail({ id })
+  } catch (e) {
+    ElMessage.warning('未找到该单据，可能已删除或没有查看权限')
+  }
+}
 </script>
 
 <style scoped>

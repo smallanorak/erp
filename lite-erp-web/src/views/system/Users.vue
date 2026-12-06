@@ -71,6 +71,7 @@
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.status" :active-value="1" :inactive-value="0" />
+          <div class="form-hint">停用后该账号名下的审批待办会自动移交，避免单据卡在无人可批的节点</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -166,5 +167,12 @@ onMounted(async () => {
   margin-top: 14px;
   justify-content: flex-end;
   display: flex;
+}
+
+.form-hint {
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 4px;
 }
 </style>

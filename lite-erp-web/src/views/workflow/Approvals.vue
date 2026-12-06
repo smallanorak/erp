@@ -20,7 +20,17 @@
           <template #default="{ row }">{{ money(row.amount) }}</template>
         </el-table-column>
         <el-table-column prop="nodeName" label="当前节点" width="140" />
-        <el-table-column prop="createdAt" label="提交时间" width="170" />
+        <el-table-column label="提交时间" width="200">
+          <template #default="{ row }">
+            <span>{{ row.createdAt }}</span>
+            <el-tooltip v-if="row.overdueHours"
+              :content="`已等待 ${row.overdueHours} 小时${row.remindCount ? '，已提醒 ' + row.remindCount + ' 次' : ''}`">
+              <el-tag type="danger" size="small" effect="plain" class="overdue-tag">
+                超时 {{ row.overdueHours }}h
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
@@ -99,6 +109,13 @@
             <el-descriptions-item label="提交时间">{{ detail.instance.createdAt }}</el-descriptions-item>
           </el-descriptions>
 
+          <div v-if="bizTarget" class="drawer-actions">
+            <el-button link type="primary" @click="openBiz">
+              <el-icon><Document /></el-icon>查看{{ detail.instance.bizTypeLabel || '单据' }}明细
+            </el-button>
+            <span class="muted">审批前建议先核对单据明细</span>
+          </div>
+
           <el-timeline class="timeline">
             <el-timeline-item v-for="item in timeline" :key="item.key" :type="item.type" :timestamp="item.time">
               <div class="tl-title">{{ item.title }}</div>
@@ -133,7 +150,18 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
 import { workflowApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const router = useRouter()
+const userStore = useUserStore()
+
+/** 审批中心只认业务类型，具体落在哪个列表页由这里映射；没配的就不给跳 */
+const BIZ_ROUTES = {
+  PUR_ORDER: { path: '/pur/orders', perm: 'menu:purchase' },
+  SAL_ORDER: { path: '/sal/orders', perm: 'menu:sales' }
+}
 
 const tab = ref('pending')
 const rows = ref([])
@@ -199,6 +227,23 @@ async function refreshCount() {
 function onTabChange() {
   query.page = 1
   load()
+}
+
+/** 当前详情能不能跳到单据：类型有映射 + 有对应菜单权限，两个条件都满足才给入口 */
+const bizTarget = computed(() => {
+  const inst = detail.value?.instance
+  if (!inst) return null
+  const cfg = BIZ_ROUTES[inst.bizType]
+  if (!cfg || !userStore.can(cfg.perm)) return null
+  return cfg
+})
+
+function openBiz() {
+  const inst = detail.value?.instance
+  if (!inst || !bizTarget.value) return
+  // 带上 id，采购/销售订单页会据此直接打开明细，省掉再搜一遍单号
+  drawer.value = false
+  router.push({ path: bizTarget.value.path, query: { id: inst.bizId } })
 }
 
 async function openDetail(row) {
@@ -342,6 +387,22 @@ onMounted(load)
 .timeline {
   margin-top: 20px;
   padding-left: 4px;
+}
+
+.overdue-tag {
+  margin-left: 6px;
+}
+
+.drawer-actions {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.drawer-actions .muted {
+  color: #909399;
+  font-size: 12px;
 }
 
 .tl-title {
