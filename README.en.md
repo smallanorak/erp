@@ -8,8 +8,12 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-6db33f)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883)](https://vuejs.org/)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/smallanorak/liteerp?style=social)](https://github.com/smallanorak/liteerp/stargazers)
+[![Issues](https://img.shields.io/github/issues/smallanorak/liteerp)](https://github.com/smallanorak/liteerp/issues)
 
 ![Dashboard](docs/screenshots/02-dashboard.png)
+
+> If this saved you the boilerplate, a [Star](https://github.com/smallanorak/liteerp) is the simplest way to help — and feel free to bring a real business scenario as an issue.
 
 ---
 
@@ -254,6 +258,20 @@ python3 scripts/bundle_size.py                  # first-load gzip must stay unde
 ```
 
 The "numbers reconcile" test group earned its keep on day one: it caught a real bug where reversing a shipment without an explicit cost silently zeroed the inventory average cost (goods still there, value gone). Fixed and covered.
+
+---
+
+## Support and contact
+
+This project was built by one person against real business operations: no sales team, no growth budget. Whether people who need it can find it depends almost entirely on stars and on issues that record real usage. So:
+
+- **Found it useful**: hit [Star](https://github.com/smallanorak/liteerp), and pass the repo to a colleague still fighting spreadsheets — that helps more than praise
+- **Something is broken**: open an [issue](https://github.com/smallanorak/liteerp/issues) with the version (`git rev-parse --short HEAD` or `/actuator/info`), reproduction steps, expected and actual result. Attach logs if you can: the traceId shown at the bottom-right of the page is the same one in the log line
+- **You want a feature**: also an issue, titled "Feature: …", stating the business scenario and where you get stuck today. The bar is simple: useful to more than one account book, and it does not break document traceability
+- **You need custom work**: existing WMS or accounting integration, document and print template changes, approval steps, private deployment with historical data migration, internal AI knowledge base wiring — leave a note in an issue with your industry, account-book size and target date. I will reply on feasibility, rough timeline and whether it is a paid engagement; "build it first and we will see" is not something I take on
+- **Sending a PR**: read [CONTRIBUTING](docs/CONTRIBUTING.md) first; for anything spanning more than one module, open an issue to align first
+
+Commercial use and closed-source distribution are already permitted by MIT (below) — no permission needed, no attribution beyond the license notice. If you ship it somewhere real, drop a note in the issues and I will mention it in the README (anonymously if you prefer).
 
 ---
 

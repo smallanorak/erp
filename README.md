@@ -8,8 +8,12 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-6db33f)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883)](https://vuejs.org/)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/smallanorak/liteerp?style=social)](https://github.com/smallanorak/liteerp/stargazers)
+[![Issues](https://img.shields.io/github/issues/smallanorak/liteerp)](https://github.com/smallanorak/liteerp/issues)
 
 ![经营看板](docs/screenshots/02-dashboard.png)
+
+> 如果这个项目帮你省下了搭脚手架的时间，点个 [Star](https://github.com/smallanorak/liteerp) 就是最直接的支持——也欢迎带业务场景来提需求。
 
 ---
 
@@ -341,6 +345,20 @@ liteerp/
 - [v1.7 多角度审查与迭代计划](docs/REVIEW-v1.7.0.md) —— 代码、架构、产品化、运营、体验、同类对比十二个角度的结论与 v1.8 排期
 - [旧库升级演练](docs/UPGRADE-DRILL.md) —— v1.3.0 真实库升级至 v1.5.0 的记录与复现命令
 - [English README](README.en.md)
+
+---
+
+## 支持与交流
+
+这个项目是一个人在真实业务里磨出来的：没有销售团队，也没有增长预算，能被需要它的人找到，基本只靠 Star 和 Issue 里的真实使用记录。所以——
+
+- **觉得有用**：点个 [Star](https://github.com/smallanorak/liteerp)，顺手把仓库分享给正在被 Excel 台账折磨的同行，比写推荐语有用
+- **遇到问题**：提 [Issue](https://github.com/smallanorak/liteerp/issues)，写清版本（`git rev-parse --short HEAD` 或 `/actuator/info`）、复现步骤、期望结果与实际结果。能贴日志就贴日志，页面右下角的 traceId 和日志行里的号是同一个，粘上就能定位
+- **想要功能**：同样走 Issue，标题写「需求：xxx」，说清业务场景和现在卡在哪一步。判断标准不复杂——会被多个账套用到、且不破坏「单据可追溯」这条线的，才进路线图；只为一家公司的特殊流程改主干，不做
+- **需要定制**：公司有特定流程要落地（对接已有 WMS/财务软件、改单据样式与打印模板、加审批节点、私有化部署与历史数据迁移、接内部 AI 知识库），可以在 Issue 里留言，说明行业、账套规模、期望上线时间。评估后回复能不能做、大概周期、是否需要付费，不接「先做出来看看」的需求
+- **想提 PR**：先读[贡献指南](docs/CONTRIBUTING.md)；改动超过一个模块的，先开 Issue 对齐方向，避免写完发现思路不一致
+
+定制与商用都允许（MIT，见下），不需要授权，也不需要挂我的名字——真做成了，回来提个 Issue 说一声，我会在 README 里记一笔（可匿名）。
 
 ---
 
