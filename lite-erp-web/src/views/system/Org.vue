@@ -1,8 +1,14 @@
 <template>
   <div class="page">
-    <el-row :gutter="12">
+    <!--
+      权限降级：路由只校验 menu:staff，真正的数据接口分两级——
+      部门树要 sys:dept / sys:employee，员工列表只要 sys:employee。
+      自建角色容易出现"能进页面但没有 sys:employee"，直接调接口就是 403，
+      所以这里按权限裁剪区域，不放开后端鉴权。
+    -->
+    <el-row v-if="canTree" :gutter="12">
       <!-- 部门树：主管只看到自己的部门子树（后端按数据范围返回） -->
-      <el-col :span="6">
+      <el-col :span="canList ? 6 : 24">
         <div class="card tree-card">
           <div class="tree-head">
             <span class="tree-title">组织架构</span>
@@ -32,7 +38,7 @@
         </div>
       </el-col>
 
-      <el-col :span="18">
+      <el-col v-if="canList" :span="18">
         <div class="page-toolbar">
           <el-input v-model="keyword" placeholder="姓名 / 工号 / 手机号" clearable style="width: 220px"
             @keyup.enter="reload" @clear="reload" />
@@ -85,6 +91,16 @@
         </div>
       </el-col>
     </el-row>
+
+    <el-alert v-if="canTree && !canList" class="scope-tip" type="info" :closable="false" show-icon
+      title="当前账号只能查看部门结构"
+      description="员工档案列表需要「员工档案」权限（sys:employee）。如需查看同事档案或维护人员，请联系管理员在角色里勾选该权限。" />
+
+    <div v-if="!canTree" class="card">
+      <el-empty description="当前账号没有查看组织架构的权限" :image-size="80">
+        <el-button type="primary" @click="openMyProfile">查看我的资料</el-button>
+      </el-empty>
+    </div>
 
     <!-- 部门编辑 -->
     <el-dialog v-model="deptVisible" :title="deptForm.id ? '编辑部门' : '新增部门'" width="480px">
@@ -220,12 +236,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { orgApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 
 const { can } = useUserStore()
+
+// 部门树两个接口接受 sys:dept / sys:employee 任一，员工列表只认 sys:employee
+const canTree = computed(() => can('sys:dept') || can('sys:employee'))
+const canList = computed(() => can('sys:employee'))
 
 const tree = ref([])
 const flatDepts = ref([])
@@ -383,13 +403,20 @@ async function saveMyProfile() {
 }
 
 onMounted(async () => {
+  if (!canTree.value) return
   await loadTree()
-  users.value = await orgApi.userOptions({})
-  load()
+  if (canList.value) {
+    users.value = await orgApi.userOptions({})
+    load()
+  }
 })
 </script>
 
 <style scoped>
+.scope-tip {
+  margin-top: 12px;
+}
+
 .tree-card {
   min-height: 520px;
 }
