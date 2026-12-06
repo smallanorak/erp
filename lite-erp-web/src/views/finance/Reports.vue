@@ -36,7 +36,8 @@
 
         <el-tab-pane label="库存周转" name="turnover">
           <el-alert type="info" :closable="false" show-icon
-            title="周转天数 = 库存金额 ÷ 日均出库成本（期初+期末/2 的简化口径）；「零出库」说明这批货压着没动。库存口径为全公司，不受个人数据范围限制" />
+            :title="overview.metricScopeNotes?.turnover || '库存周转口径'"
+            description="周转天数 = 库存金额 ÷ 日均出库成本（期初+期末/2 的简化口径）；「零出库」说明这批货压着没动" />
           <el-table :data="turnoverRows" border size="small" max-height="380" style="margin-top: 10px">
             <el-table-column prop="code" label="编码" width="120" />
             <el-table-column prop="name" label="物料" min-width="170" show-overflow-tooltip />
@@ -79,7 +80,7 @@
 
         <el-tab-pane label="库龄分析" name="aging">
           <el-alert type="info" :closable="false" show-icon
-            title="库龄按剩余批次入库时间计算，为全公司库存口径，不受个人数据范围限制" />
+            :title="overview.metricScopeNotes?.aging || '库龄按剩余批次入库时间计算'" />
           <AgingTab :aging="aging" />
         </el-tab-pane>
 

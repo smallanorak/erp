@@ -61,6 +61,18 @@ public class ReportService {
         result.put("scopeNote", DataScopeService.ALL.equals(scope)
                 ? "全部数据" : "单据类指标已按" + (DataScopeService.DEPT.equals(scope) ? "本部门" : "本人")
                 + "过滤；库存与往来款为全公司口径");
+        // 指标口径契约：哪些指标跟着数据范围走、哪些是公司级事实，由后端给出，
+        // 前端只负责展示，不再各自写死一句"全公司口径"
+        result.put("metricScopes", Map.of(
+                "sales", "SCOPE",
+                "purchase", "SCOPE",
+                "gross", "SCOPE",
+                "priceTrend", "SCOPE",
+                "turnover", "COMPANY",
+                "aging", "COMPANY"));
+        result.put("metricScopeNotes", Map.of(
+                "turnover", "库存周转按全公司库存金额计算，不受个人数据范围限制",
+                "aging", "库龄按全公司剩余批次计算，不受个人数据范围限制"));
 
         StringBuilder salesSql = new StringBuilder("""
                 select coalesce(sum(total_amount),0) as amount,
