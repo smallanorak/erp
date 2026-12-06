@@ -84,12 +84,6 @@
           <div class="rail-btn" title="智能问答" @click="togglePanel">
             <el-icon><Service /></el-icon>
           </div>
-          <div class="rail-btn" title="帮助文档" @click="openManual">
-            <el-icon><Reading /></el-icon>
-          </div>
-          <a class="rail-btn" title="下载使用手册" :href="baseUrl + 'manual.html'" download="LiteERP使用手册.html">
-            <el-icon><Download /></el-icon>
-          </a>
           <div class="rail-btn" title="意见反馈" @click="toggleFeedback">
             <el-icon><ChatDotRound /></el-icon>
           </div>
@@ -114,8 +108,6 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   Service,
-  Reading,
-  Download,
   ChatDotRound,
   Close,
   Promotion
@@ -130,7 +122,6 @@ const busy = ref(false)
 const messages = ref([])
 const msgBox = ref(null)
 const rootEl = ref(null)
-const baseUrl = import.meta.env.BASE_URL
 
 // 拖动状态：null 表示用默认 CSS 定位（右中），拖动后改为 left/top
 const rootPos = ref(null)
@@ -241,10 +232,6 @@ function toggleFeedback() {
   if (feedbackOpen.value) {
     panelOpen.value = false
   }
-}
-
-function openManual() {
-  window.open(baseUrl + 'manual.html', '_blank')
 }
 
 async function submitFeedback() {

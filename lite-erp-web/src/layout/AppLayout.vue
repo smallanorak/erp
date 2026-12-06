@@ -99,10 +99,19 @@
         <el-tag v-if="!userStore.isAdmin && userStore.roleNames.length" size="small" effect="plain">
           {{ userStore.roleNames.join(' / ') }}
         </el-tag>
-        <el-button link class="manual-btn" @click="openManual">
-          <el-icon><Document /></el-icon>
-          <span>使用手册</span>
-        </el-button>
+        <el-dropdown class="manual-dropdown" @command="onManualCommand">
+          <el-button link class="manual-btn">
+            <el-icon><Document /></el-icon>
+            <span>使用手册</span>
+            <el-icon class="manual-arrow"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="preview">在线预览</el-dropdown-item>
+              <el-dropdown-item command="download">下载使用手册</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-dropdown @command="onCommand">
           <span class="user">
             {{ userStore.user?.realName || userStore.user?.username }}
@@ -151,6 +160,23 @@ function onCommand(cmd) {
 
 function openManual() {
   window.open(baseUrl + 'manual.html', '_blank')
+}
+
+function downloadManual() {
+  const link = document.createElement('a')
+  link.href = baseUrl + 'manual.html'
+  link.download = 'LiteERP使用手册.html'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
+function onManualCommand(cmd) {
+  if (cmd === 'preview') {
+    openManual()
+  } else if (cmd === 'download') {
+    downloadManual()
+  }
 }
 </script>
 
@@ -240,6 +266,15 @@ function openManual() {
 .manual-btn {
   color: #2563eb;
   font-size: 13px;
+}
+
+.manual-dropdown {
+  margin-right: 16px;
+}
+
+.manual-arrow {
+  margin-left: 2px;
+  font-size: 12px;
 }
 
 .user {
