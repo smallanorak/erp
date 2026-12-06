@@ -35,6 +35,8 @@ public class AuditLogInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         request.setAttribute(START_ATTR, System.currentTimeMillis());
+        // 线程可能被复用：不清会把上一单的单号带进这次请求
+        AuditTargetContext.clear();
         return true;
     }
 
@@ -56,6 +58,11 @@ public class AuditLogInterceptor implements HandlerInterceptor {
             String error = ex == null ? null : ex.getMessage();
 
             String target = hm.getBeanType().getSimpleName() + "#" + hm.getMethod().getName();
+            // 业务层补的单号/单据类型：审批这类只有 taskId 的动作，不补就只能靠 uri 反查
+            String detail = AuditTargetContext.get();
+            if (detail != null && !detail.isBlank()) {
+                target = target + " " + detail;
+            }
             String params = request.getQueryString();
             if (params == null) {
                 params = "";
@@ -73,6 +80,8 @@ public class AuditLogInterceptor implements HandlerInterceptor {
                     success ? 1 : 0, truncate(error, 1000), costMs, LocalDateTime.now());
         } catch (Exception e) {
             log.error("审计日志写入失败", e);
+        } finally {
+            AuditTargetContext.clear();
         }
     }
 

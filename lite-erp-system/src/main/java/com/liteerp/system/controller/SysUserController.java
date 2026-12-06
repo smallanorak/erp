@@ -38,6 +38,9 @@ public class SysUserController {
 
     @Operation(summary = "人员下拉（审批节点指定人、部门负责人）")
     @GetMapping("/options")
+    // 只给真正需要选人的三类页面：审批流程配置、部门负责人、员工绑定登录账号。
+    // 不加这层，任何登录账号都能把本租户的账号清单拉下来。
+    @PreAuthorize("hasAnyAuthority('sys:user','sys:dept','sys:employee','wf:config')")
     public Result<java.util.List<UserVO>> options(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String roleCode) {

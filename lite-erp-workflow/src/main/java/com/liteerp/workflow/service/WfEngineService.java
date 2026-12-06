@@ -10,6 +10,7 @@ import com.liteerp.common.api.PageQuery;
 import com.liteerp.common.api.PageResult;
 import com.liteerp.common.exception.BizException;
 import com.liteerp.common.exception.ErrorCode;
+import com.liteerp.framework.audit.AuditTargetContext;
 import com.liteerp.framework.security.LoginUser;
 import com.liteerp.framework.security.SecurityUtils;
 import com.liteerp.workflow.core.WfAssigneeResolver;
@@ -154,6 +155,7 @@ public class WfEngineService {
     public void approve(Long taskId, String comment) {
         WfTask task = requireMyPendingTask(taskId);
         WfInstance instance = requireRunning(task.getInstanceId());
+        markAuditTarget(instance);
         WfNode node = nodeMapper.selectById(task.getNodeId());
         LoginUser user = SecurityUtils.currentUser();
 
@@ -190,6 +192,7 @@ public class WfEngineService {
     public void reject(Long taskId, String comment, String mode) {
         WfTask task = requireMyPendingTask(taskId);
         WfInstance instance = requireRunning(task.getInstanceId());
+        markAuditTarget(instance);
         LoginUser user = SecurityUtils.currentUser();
         String rejectMode = "INITIATOR".equalsIgnoreCase(mode) ? REJECT_INITIATOR : REJECT_PREV;
 
@@ -237,6 +240,7 @@ public class WfEngineService {
         if (!me.equals(instance.getApplicantId())) {
             throw BizException.of(ErrorCode.FORBIDDEN, "只能撤回自己提交的单据");
         }
+        markAuditTarget(instance);
         cancelAllPending(instanceId);
         instance.setStatus(WfStatus.WITHDRAWN.name());
         instance.setFinishedAt(LocalDateTime.now());
@@ -428,6 +432,14 @@ public class WfEngineService {
     }
 
     // ---------------- 内部 ----------------
+
+    /**
+     * 审批动作的审计要能直接看出"动的是哪张单"。
+     * 审批接口的入参只有 taskId，光看 target 只能反查 uri，这里把单号带上。
+     */
+    private void markAuditTarget(WfInstance instance) {
+        AuditTargetContext.set(instance.getBizNo() + "（" + WfBizType.labelOf(instance.getBizType()) + "）");
+    }
 
     private void startNode(WfInstance instance, List<WfNode> nodes, WfNode node, WfBizHandler handler) {
         List<WfAssigneeResolver.WfAssignee> effective = effectiveAssignees(node, instance.getApplicantId());

@@ -405,8 +405,12 @@ async function saveMyProfile() {
 onMounted(async () => {
   if (!canTree.value) return
   await loadTree()
-  if (canList.value) {
+  // 人员下拉只服务两处：部门负责人（sys:dept）、员工绑定账号（sys:employee）。
+  // 两个权限都没有的人不请求，否则接口按权限返回 403，页面上白弹一个错误框。
+  if (can('sys:dept') || canList.value) {
     users.value = await orgApi.userOptions({})
+  }
+  if (canList.value) {
     load()
   }
 })

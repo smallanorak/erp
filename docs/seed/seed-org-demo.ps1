@@ -1,6 +1,11 @@
 ﻿# ============================================================
 # 组织与审批演示数据（可重复执行）
 #
+# !!! 只用于本地/演示环境 !!!
+#   账号名、姓名、部门编码都是写死的，线上已经有 sales01 / purchase01 / warehouse01 /
+#   finance01 / manager01，直接跑会因"同名不同人"中止（这是故意的保护）。
+#   存量环境要收口组织，用 setup-prod-org.ps1：它不建账号、不改姓名，只挂层级与负责人。
+#
 # 做的事：
 #   1. 建 5 个业务演示账号（口令统一 123456），按部门分工
 #   2. 每个账号建一条员工档案，挂到对应部门
@@ -14,10 +19,19 @@ param(
     [string]$Base = 'http://localhost:8081/api',
     [string]$AdminUser = 'admin',
     [string]$AdminPwd = 'admin123',
-    [string]$DefaultPwd = '123456'
+    [string]$DefaultPwd = '123456',
+    # 非本机地址必须显式确认：演示脚本会建账号、指派负责人，不该意外跑到线上
+    [switch]$AllowRemote
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Base -notmatch 'localhost|127\.0\.0\.1') {
+    if (-not $AllowRemote) {
+        throw ("目标 $Base 不是本机环境。演示脚本会新建账号并把部门负责人指到这些账号上，" +
+            '线上请改用 setup-prod-org.ps1；确实要在这个环境造演示数据，加 -AllowRemote 再跑。')
+    }
+}
 
 function Post($uri, $body, $token) {
     Invoke-RestMethod -Method Post -Uri "$Base$uri" -Headers @{ Authorization = "Bearer $token" } `

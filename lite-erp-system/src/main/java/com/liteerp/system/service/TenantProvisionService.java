@@ -77,6 +77,45 @@ public class TenantProvisionService {
                     "menu:inventory", "menu:finance", "menu:system",
                     "rpt:view", "inv:view", "fin:view", "sys:audit")));
 
+    /**
+     * 新租户的标准部门树：总部 + 四个职能子部门。
+     *
+     * <p>统一成两级而不是平铺，是因为审批「部门主管」节点要沿部门树往上找负责人，
+     * 数据范围的 DEPT 也是按子树算的；部门全挂在根级时，"总部负责人"看不到任何一个部门，
+     * 上级代批也上探不到人。</p>
+     */
+    private static final record DeptTemplate(String code, String name, int sortNo) {
+    }
+
+    private static final DeptTemplate DEPT_ROOT = new DeptTemplate("HQ", "总部", 10);
+
+    private static final List<DeptTemplate> DEPT_CHILDREN = List.of(
+            new DeptTemplate("SAL", "销售部", 20),
+            new DeptTemplate("PUR", "采购部", 30),
+            new DeptTemplate("WH", "仓储部", 40),
+            new DeptTemplate("FIN", "财务部", 50));
+
+    /**
+     * 流程模板。销售单多一道财务复核，确认信用额度与回款条件；
+     * 复核人按角色（FINANCE）而不是指定某个人，换会计不用改流程。
+     */
+    private static final record NodeTemplate(int seqNo, String name, String operatorType,
+                                             String operatorValue, String operatorLabel) {
+    }
+
+    private static final record WfTemplate(String code, String name, String bizType, String remark,
+                                           List<NodeTemplate> nodes) {
+    }
+
+    private static final List<WfTemplate> WF_TEMPLATES = List.of(
+            new WfTemplate("WF-PUR-ORDER", "采购订单审批", "PUR_ORDER",
+                    "默认单节点：申请人所在部门经理审批",
+                    List.of(new NodeTemplate(1, "部门经理审批", "DEPT_MANAGER", null, "申请人所在部门负责人"))),
+            new WfTemplate("WF-SAL-ORDER", "销售订单审批", "SAL_ORDER",
+                    "两级：部门经理 → 财务复核（确认信用额度与回款条件）",
+                    List.of(new NodeTemplate(1, "部门经理审批", "DEPT_MANAGER", null, "申请人所在部门负责人"),
+                            new NodeTemplate(2, "财务复核", "ROLE", "FINANCE", "角色：财务"))));
+
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
 
@@ -89,6 +128,75 @@ public class TenantProvisionService {
         ensureRoles(tenantId);
         ensurePermissionDict(tenantId);
         ensureRolePermissions(tenantId);
+        ensureDeptTree(tenantId);
+        ensureWorkflow(tenantId);
+    }
+
+    /**
+     * 部门树只给"一个部门都没有"的租户建，已有组织的租户一行都不动。
+     * 存量租户的平铺结构由运维脚本按需升级，不在迁移里强行改客户数据。
+     */
+    private void ensureDeptTree(long tenantId) {
+        Long count = jdbcTemplate.queryForObject(
+                "select count(1) from sys_dept where tenant_id = ? and deleted = 0", Long.class, tenantId);
+        if (count != null && count > 0) {
+            return;
+        }
+        Long rootId = nextId("sys_dept");
+        jdbcTemplate.update("""
+                        insert into sys_dept(id, tenant_id, parent_id, code, name, sort_no, status,
+                                             created_at, updated_at, deleted)
+                        values(?,?,?,?,?,?,?,?,?,0)
+                        """,
+                rootId, tenantId, 0L, DEPT_ROOT.code(), DEPT_ROOT.name(), DEPT_ROOT.sortNo(), 1,
+                LocalDateTime.now(), LocalDateTime.now());
+        for (DeptTemplate dept : DEPT_CHILDREN) {
+            jdbcTemplate.update("""
+                            insert into sys_dept(id, tenant_id, parent_id, code, name, sort_no, status,
+                                                 created_at, updated_at, deleted)
+                            values(?,?,?,?,?,?,?,?,?,0)
+                            """,
+                    nextId("sys_dept"), tenantId, rootId, dept.code(), dept.name(), dept.sortNo(), 1,
+                    LocalDateTime.now(), LocalDateTime.now());
+        }
+        log.info("租户 {} 已建标准部门树（总部 + {} 个职能部）", tenantId, DEPT_CHILDREN.size());
+    }
+
+    /**
+     * 默认审批流随开通一起下发。
+     *
+     * <p>流程定义只按 bizType 建一条；已经有同类型流程的租户跳过，
+     * 不动管理员改过的节点——补节点是发布脚本/迁移的事，不是每次开通都重写。</p>
+     */
+    private void ensureWorkflow(long tenantId) {
+        for (WfTemplate template : WF_TEMPLATES) {
+            Long exists = jdbcTemplate.queryForObject(
+                    "select count(1) from wf_definition where tenant_id = ? and biz_type = ?",
+                    Long.class, tenantId, template.bizType());
+            if (exists != null && exists > 0) {
+                continue;
+            }
+            long defId = nextId("wf_definition");
+            jdbcTemplate.update("""
+                            insert into wf_definition(id, tenant_id, code, name, biz_type, min_amount, enabled,
+                                                      remark, created_at, updated_at, deleted)
+                            values(?,?,?,?,?,?,?,?,?,?,0)
+                            """,
+                    defId, tenantId, template.code(), template.name(), template.bizType(), 0, 1,
+                    template.remark(), LocalDateTime.now(), LocalDateTime.now());
+            for (NodeTemplate node : template.nodes()) {
+                jdbcTemplate.update("""
+                                insert into wf_node(id, tenant_id, def_id, seq_no, name, operator_type,
+                                                    operator_value, operator_label, approve_mode,
+                                                    created_at, updated_at, deleted)
+                                values(?,?,?,?,?,?,?,?,?,?,?,0)
+                                """,
+                        nextId("wf_node"), tenantId, defId, node.seqNo(), node.name(), node.operatorType(),
+                        node.operatorValue(), node.operatorLabel(), "ANY",
+                        LocalDateTime.now(), LocalDateTime.now());
+            }
+            log.info("租户 {} 已下发默认流程 {}（{} 个节点）", tenantId, template.name(), template.nodes().size());
+        }
     }
 
     /**

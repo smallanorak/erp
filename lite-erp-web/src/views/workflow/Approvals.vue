@@ -296,14 +296,20 @@ const timeline = computed(() => {
       status = '已通过'
       type = 'success'
     }
-    const lines = list.map(t => {
+    const lines = []
+    // 「部门经理审批」这类节点名只说明规则，不代表实际批的人：
+    // 负责人自己提单时由上级代批，所以把解析规则与真实处理人都摊开写
+    if (n.operatorType === 'DEPT_MANAGER' && n.operatorLabel) {
+      lines.push(`规则：${n.operatorLabel}`)
+    }
+    lines.push(...list.map(t => {
       const who = t.handledByName || t.assigneeName || ''
       if (t.status === 'PENDING') return `${who}：待处理`
       if (t.status === 'CANCELLED') return `${who}：已失效`
       if (t.status === 'SKIPPED') return `${who} 自动跳过${t.comment ? '：' + t.comment : ''}`
       const verb = t.status === 'APPROVED' ? '通过' : '驳回'
-      return `${who} ${verb}${t.handledAt ? ' · ' + t.handledAt : ''}${t.comment ? '：' + t.comment : ''}`
-    })
+      return `实际处理人：${who} ${verb}${t.handledAt ? ' · ' + t.handledAt : ''}${t.comment ? '：' + t.comment : ''}`
+    }))
     items.push({
       key: n.seqNo,
       title: `${n.name} · ${status}`,
