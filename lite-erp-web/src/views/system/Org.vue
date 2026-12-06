@@ -6,6 +6,10 @@
       自建角色容易出现"能进页面但没有 sys:employee"，直接调接口就是 403，
       所以这里按权限裁剪区域，不放开后端鉴权。
     -->
+    <el-alert v-if="canTree && !canList" class="scope-tip" type="info" :closable="false" show-icon
+      title="当前账号只能查看部门结构"
+      description="员工档案列表需要「员工档案」权限（sys:employee）。如需查看同事档案或维护人员，请联系管理员在角色里勾选该权限。" />
+
     <el-row v-if="canTree" :gutter="12">
       <!-- 部门树：主管只看到自己的部门子树（后端按数据范围返回） -->
       <el-col :span="canList ? 6 : 24">
@@ -91,10 +95,6 @@
         </div>
       </el-col>
     </el-row>
-
-    <el-alert v-if="canTree && !canList" class="scope-tip" type="info" :closable="false" show-icon
-      title="当前账号只能查看部门结构"
-      description="员工档案列表需要「员工档案」权限（sys:employee）。如需查看同事档案或维护人员，请联系管理员在角色里勾选该权限。" />
 
     <div v-if="!canTree" class="card">
       <el-empty description="当前账号没有查看组织架构的权限" :image-size="80">
@@ -414,7 +414,7 @@ onMounted(async () => {
 
 <style scoped>
 .scope-tip {
-  margin-top: 12px;
+  margin-bottom: 12px;
 }
 
 .tree-card {

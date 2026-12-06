@@ -55,6 +55,12 @@ foreach ($a in $accounts) {
     $roleIds = @($a.roles | ForEach-Object { $roles[$_] })
     if ($existingUsers.ContainsKey($a.username)) {
         $userId = $existingUsers[$a.username].id
+        # 同名不同人：别的环境（比如线上）已经有 sales01 但姓名不一样，
+        # 直接复用会把部门负责人指到错的账号上，这里宁可停下来
+        if ($existingUsers[$a.username].realName -ne $a.realName) {
+            throw ("账号 " + $a.username + " 已存在但姓名不同（现有「" + $existingUsers[$a.username].realName +
+                "」，本脚本要求「" + $a.realName + "」），请改用别的账号名或先核对环境")
+        }
         Write-Host ("账号已存在，跳过：" + $a.username)
     } else {
         $body = @{
