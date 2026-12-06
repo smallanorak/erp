@@ -38,4 +38,10 @@ public class WfTask extends BaseEntity {
 
     /** 驳回方式：PREV 退回上一节点 / INITIATOR 打回整单 */
     private String rejectMode;
+
+    /** 已提醒次数：待办超时后由定时任务累加，界面据此显示"已提醒 N 次" */
+    private Integer remindCount;
+
+    /** 上次提醒时间，用来做提醒间隔限流 */
+    private LocalDateTime lastRemindAt;
 }

@@ -27,6 +27,12 @@ public class WfTaskVO {
     private String rejectMode;
     private LocalDateTime createdAt;
 
+    /** 待办已等待小时数：只在超时阈值之上才给值，前端据此标红"已超时 N 小时" */
+    private Long overdueHours;
+    /** 已提醒次数 */
+    private Integer remindCount;
+    private LocalDateTime lastRemindAt;
+
     private Long bizId;
     private String bizType;
     private String bizTypeLabel;

@@ -32,12 +32,14 @@ import com.liteerp.workflow.mapper.WfTaskMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +81,10 @@ public class WfEngineService {
     private final ObjectProvider<WfBizHandler> handlerProvider;
     private final WfAssigneeResolver assigneeResolver;
     private final ObjectMapper objectMapper;
+
+    /** 待办超过多少小时算超时；<=0 表示不在列表里标红 */
+    @Value("${liteerp.workflow.overdue-hours:24}")
+    private long overdueHours = 24;
 
     // ---------------- 提交 ----------------
 
@@ -237,6 +243,104 @@ public class WfEngineService {
         instance.setCurrentNodeName("已撤回");
         instanceMapper.updateById(instance);
         handlerOf(instance.getBizType()).onWithdrawn(instance.getBizId(), "申请人撤回");
+    }
+
+    // ---------------- 账号离岗移交 ----------------
+
+    /**
+     * 账号停用或删除时，把它名下的待办交出去。
+     *
+     * <p>不处理的话，审批停在某人身上、这个人又停用了，单据就永久卡在"审批中"：
+     * 申请人不改、管理员也不能代批，最后只剩撤单重提一条路。
+     * 处理顺序：同节点还有别人待处理 → 直接作废这一条（并签本来一个人通过就够）；
+     * 否则转给同节点解析出的其他审批人；再没人接就退回发起人，让单据回到可编辑状态。</p>
+     *
+     * @return 实际处理的待办条数
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int handoverPendingOf(Long userId, String reason) {
+        if (userId == null) {
+            return 0;
+        }
+        List<WfTask> pending = taskMapper.selectList(new QueryWrapper<WfTask>()
+                .eq("assignee_id", userId)
+                .eq("status", WfTaskStatus.PENDING.name()));
+        int handled = 0;
+        for (WfTask task : pending) {
+            WfInstance instance = instanceMapper.selectById(task.getInstanceId());
+            if (instance == null || !WfStatus.RUNNING.name().equals(instance.getStatus())) {
+                // 实例已经结束，残留待办不会进任何人的列表，直接作废
+                cancelPending(task.getId());
+                handled++;
+                continue;
+            }
+            try {
+                handoverOne(instance, task, reason);
+                handled++;
+            } catch (Exception e) {
+                // 单条转不出去不能拦住整批：剩下的待办继续处理
+                log.warn("待办 {} 移交失败（账号 {}）：{}", task.getId(), userId, e.getMessage());
+            }
+        }
+        if (handled > 0) {
+            log.info("账号 {} 的 {} 条待办已移交，原因：{}", userId, handled, reason);
+        }
+        return handled;
+    }
+
+    private void handoverOne(WfInstance instance, WfTask task, String reason) {
+        WfNode node = task.getNodeId() == null ? null : nodeMapper.selectById(task.getNodeId());
+        boolean allMode = node != null && "ALL".equals(node.getApproveMode());
+        if (!allMode) {
+            // 并签节点：同层还有人待处理，作废这条后流程自己会往下走
+            Long others = taskMapper.selectCount(new QueryWrapper<WfTask>()
+                    .eq("instance_id", instance.getId())
+                    .eq("seq_no", task.getSeqNo())
+                    .eq("status", WfTaskStatus.PENDING.name())
+                    .ne("id", task.getId()));
+            if (others != null && others > 0) {
+                cancelPending(task.getId());
+                return;
+            }
+        }
+
+        WfAssigneeResolver.WfAssignee successor = node == null ? null
+                : effectiveAssignees(node, instance.getApplicantId()).stream()
+                .filter(a -> !a.userId().equals(task.getAssigneeId()))
+                .findFirst().orElse(null);
+        if (successor != null && reassignPending(task, successor, reason)) {
+            log.info("待办 {} 由 {} 转给 {}（{}）", task.getId(), task.getAssigneeName(),
+                    successor.name(), reason);
+            return;
+        }
+
+        // 没人能接：整单退回发起人。留在原地只会让单据永远停在"审批中"
+        cancelAllPending(instance.getId());
+        instance.setStatus(WfStatus.REJECTED.name());
+        instance.setFinishedAt(LocalDateTime.now());
+        instance.setCurrentNodeName("审批人已离岗，退回发起人");
+        instanceMapper.updateById(instance);
+        handlerOf(instance.getBizType()).onRejected(instance.getBizId(),
+                reason + "，单据已退回，请重新提交");
+        log.info("待办 {} 无人可接，单据 {} 退回发起人", task.getId(), instance.getBizNo());
+    }
+
+    /** 作废待办，同样带 status='PENDING' 条件，避免把刚被处理掉的任务改坏 */
+    private boolean cancelPending(Long taskId) {
+        WfTask patch = new WfTask();
+        patch.setStatus(WfTaskStatus.CANCELLED.name());
+        return taskMapper.update(patch, new QueryWrapper<WfTask>()
+                .eq("id", taskId).eq("status", WfTaskStatus.PENDING.name())) > 0;
+    }
+
+    private boolean reassignPending(WfTask task, WfAssigneeResolver.WfAssignee successor, String reason) {
+        WfTask patch = new WfTask();
+        patch.setAssigneeId(successor.userId());
+        patch.setAssigneeName(successor.name());
+        patch.setComment(StringUtils.hasText(task.getComment())
+                ? task.getComment() + "；" + reason : reason);
+        return taskMapper.update(patch, new QueryWrapper<WfTask>()
+                .eq("id", task.getId()).eq("status", WfTaskStatus.PENDING.name())) > 0;
     }
 
     // ---------------- 查询 ----------------
@@ -565,6 +669,16 @@ public class WfEngineService {
         vo.setAssigneeName(task.getAssigneeName());
         vo.setRejectMode(task.getRejectMode());
         vo.setCreatedAt(task.getCreatedAt());
+        vo.setRemindCount(task.getRemindCount() == null ? 0 : task.getRemindCount());
+        vo.setLastRemindAt(task.getLastRemindAt());
+        // 超时时长只在"还挂着且确实超了阈值"时给：没超时的待办不该背一个 0 上去
+        if (overdueHours > 0 && WfTaskStatus.PENDING.name().equals(task.getStatus())
+                && task.getCreatedAt() != null) {
+            long waited = ChronoUnit.HOURS.between(task.getCreatedAt(), LocalDateTime.now());
+            if (waited >= overdueHours) {
+                vo.setOverdueHours(waited);
+            }
+        }
         if (instance != null) {
             vo.setBizId(instance.getBizId());
             vo.setBizType(instance.getBizType());

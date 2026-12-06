@@ -16,6 +16,7 @@ import com.liteerp.system.entity.SysUserRole;
 import com.liteerp.system.mapper.SysRoleMapper;
 import com.liteerp.system.mapper.SysUserMapper;
 import com.liteerp.system.mapper.SysUserRoleMapper;
+import com.liteerp.workflow.service.WfEngineService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,7 @@ public class SysUserService extends ServiceImpl<SysUserMapper, SysUser> {
     private final SysUserRoleMapper userRoleMapper;
     private final SysRoleMapper roleMapper;
     private final PasswordEncoder passwordEncoder;
+    private final WfEngineService wfEngineService;
 
     public PageResult<UserVO> pageUsers(PageQuery query) {
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
@@ -118,12 +120,19 @@ public class SysUserService extends ServiceImpl<SysUserMapper, SysUser> {
         exists.setRealName(request.getRealName());
         exists.setPhone(request.getPhone());
         exists.setEmail(request.getEmail());
-        exists.setStatus(request.getStatus() == null ? 1 : request.getStatus());
+        int newStatus = request.getStatus() == null ? 1 : request.getStatus();
+        // 停用前记下旧状态：只有"从启用到停用"这一次需要把待办交出去
+        boolean disabling = exists.getStatus() != null && exists.getStatus() == 1 && newStatus == 0;
+        exists.setStatus(newStatus);
         if (StringUtils.hasText(request.getPassword())) {
             exists.setPassword(passwordEncoder.encode(request.getPassword()));
         }
         updateById(exists);
         bindRoles(exists.getId(), request.getRoleIds());
+        if (disabling) {
+            // 账号一停，审批人解析就查不到他，名下待办必须当场移交，否则单据永久卡在审批中
+            wfEngineService.handoverPendingOf(exists.getId(), "审批人账号已停用");
+        }
         return exists.getId();
     }
 
@@ -141,6 +150,8 @@ public class SysUserService extends ServiceImpl<SysUserMapper, SysUser> {
         }
         removeById(id);
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, id));
+        // 账号已删，审批人解析同样查不到他，在途待办要先交出去再放手
+        wfEngineService.handoverPendingOf(id, "审批人账号已删除");
     }
 
     public void resetPassword(Long id, String newPassword) {
