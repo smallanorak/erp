@@ -37,4 +37,13 @@ public final class SecurityUtils {
         }
         return currentUser().getTenantId();
     }
+
+    /** 只用于日志：未登录时返回 "-"，不抛异常 */
+    public static String currentUsername() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof LoginUser user) {
+            return user.getUsername();
+        }
+        return "-";
+    }
 }

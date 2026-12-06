@@ -50,7 +50,7 @@ public class SysRoleController {
         return Result.ok(permissionService.permissionIdsOfRole(TenantContext.getTenantId(), id));
     }
 
-    @Operation(summary = "覆盖式保存角色权限（改完需当事人重新登录生效）")
+    @Operation(summary = "覆盖式保存角色权限（一分钟内自动生效，无需重新登录）")
     @PutMapping("/{id}/permissions")
     @PreAuthorize("hasAuthority('sys:role')")
     public Result<Void> saveRolePermissions(@PathVariable Long id, @RequestBody List<Long> permissionIds) {

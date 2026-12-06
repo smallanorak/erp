@@ -5,17 +5,17 @@
     </div>
     <EChart :option="option" :height="280" />
     <el-table :data="rows" border size="small" style="margin-top: 12px">
-      <el-table-column prop="month" label="月份" width="120" />
-      <el-table-column label="销售额" width="150" align="right">
+      <el-table-column prop="month" label="月份" width="140" />
+      <el-table-column label="销售额" min-width="160" align="right">
         <template #default="{ row }">{{ money(row.salesAmount) }}</template>
       </el-table-column>
-      <el-table-column label="成本" width="150" align="right">
+      <el-table-column label="成本" min-width="160" align="right">
         <template #default="{ row }">{{ money(row.salesCost) }}</template>
       </el-table-column>
-      <el-table-column label="毛利" width="150" align="right">
+      <el-table-column label="毛利" min-width="160" align="right">
         <template #default="{ row }">{{ money(row.grossProfit) }}</template>
       </el-table-column>
-      <el-table-column label="毛利率" width="110" align="right">
+      <el-table-column label="毛利率" min-width="140" align="right">
         <template #default="{ row }">
           <span :class="Number(row.grossRate) < 10 ? 'warn-text' : ''">{{ row.grossRate }}%</span>
         </template>

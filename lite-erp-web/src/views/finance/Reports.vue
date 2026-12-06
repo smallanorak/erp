@@ -26,15 +26,15 @@
 
     <div class="card" style="margin-top: 16px">
       <el-tabs v-model="tab">
-        <el-tab-pane label="今日" name="today">
+        <el-tab-pane lazy label="今日" name="today">
           <TodayTab :today="today" :overdue-top="overdueTop" :expiring-top="expiringTop" />
         </el-tab-pane>
 
-        <el-tab-pane label="毛利排行" name="gross">
+        <el-tab-pane lazy label="毛利排行" name="gross">
           <GrossTab v-model:group-by="groupBy" :rows="grossRows" @change="loadGross" />
         </el-tab-pane>
 
-        <el-tab-pane label="库存周转" name="turnover">
+        <el-tab-pane lazy label="库存周转" name="turnover">
           <el-alert type="info" :closable="false" show-icon
             :title="overview.metricScopeNotes?.turnover || '库存周转口径'"
             description="周转天数 = 库存金额 ÷ 日均出库成本（期初+期末/2 的简化口径）；「零出库」说明这批货压着没动" />
@@ -56,7 +56,7 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane label="采购价格趋势" name="price">
+        <el-tab-pane lazy label="采购价格趋势" name="price">
           <el-table :data="priceRows" border size="small" max-height="380">
             <el-table-column prop="code" label="编码" width="120" />
             <el-table-column prop="name" label="物料" min-width="160" show-overflow-tooltip />
@@ -74,25 +74,25 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane label="月度趋势" name="month">
+        <el-tab-pane lazy label="月度趋势" name="month">
           <MonthTrendTab :rows="trendRows" />
         </el-tab-pane>
 
-        <el-tab-pane label="库龄分析" name="aging">
+        <el-tab-pane lazy label="库龄分析" name="aging">
           <el-alert type="info" :closable="false" show-icon
             :title="overview.metricScopeNotes?.aging || '库龄按剩余批次入库时间计算'" />
           <AgingTab :aging="aging" />
         </el-tab-pane>
 
-        <el-tab-pane label="按日毛利" name="trend">
+        <el-tab-pane lazy label="按日毛利" name="trend">
           <EChart v-if="dailyRows.length" :option="dailyOption" :height="260" />
           <div v-else class="muted" style="padding: 20px 0">所选期间没有出库单</div>
           <el-table :data="overview.dailyTrend || []" border size="small" max-height="380">
-            <el-table-column prop="bizDate" label="日期" width="130" />
-            <el-table-column prop="amount" label="销售额" width="150" align="right">
+            <el-table-column prop="bizDate" label="日期" width="160" />
+            <el-table-column prop="amount" label="销售额" min-width="170" align="right">
               <template #default="{ row }">{{ money(row.amount) }}</template>
             </el-table-column>
-            <el-table-column prop="gross" label="毛利" width="150" align="right">
+            <el-table-column prop="gross" label="毛利" min-width="170" align="right">
               <template #default="{ row }">{{ money(row.gross) }}</template>
             </el-table-column>
           </el-table>

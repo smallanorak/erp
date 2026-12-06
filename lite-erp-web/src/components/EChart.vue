@@ -3,7 +3,7 @@
 </template>
 
 <script setup>
-import { onMounted, onBeforeUnmount, onActivated, watch, ref } from 'vue'
+import { onMounted, onBeforeUnmount, onActivated, watch, ref, nextTick } from 'vue'
 import * as echarts from 'echarts/core'
 import { LineChart, BarChart } from 'echarts/charts'
 import {
@@ -25,26 +25,41 @@ const props = defineProps({
 
 const host = ref(null)
 let chart = null
+let observer = null
 
 function render() {
   if (chart && props.option) chart.setOption(props.option, true)
 }
 
 function resize() {
-  if (chart) chart.resize()
+  if (!chart) return
+  // 容器还没露出真实宽度时先不算，等 ResizeObserver 下一次回调，
+  // 否则会把图按 0 宽画成一条竖线
+  if (!host.value || host.value.clientWidth === 0) return
+  chart.resize()
 }
 
 onMounted(() => {
   chart = echarts.init(host.value)
   render()
   window.addEventListener('resize', resize)
+  // 图表常在 el-tab-pane 里：初始化时该 tab 还是 display:none，宽度为 0。
+  // 切到该 tab 时容器宽度才从 0 变成真实值，靠 window.resize 收不到。
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(() => resize())
+    observer.observe(host.value)
+  }
+  // 首帧若已经在可见容器里，补一次，防止 init 时拿到的是过渡期的 0 宽
+  nextTick(resize)
 })
 
 // 报表页在 keep-alive 里，切走再回来容器尺寸才确定，需要补一次 resize
-onActivated(resize)
+onActivated(() => nextTick(resize))
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
+  if (observer) observer.disconnect()
+  observer = null
   if (chart) chart.dispose()
   chart = null
 })

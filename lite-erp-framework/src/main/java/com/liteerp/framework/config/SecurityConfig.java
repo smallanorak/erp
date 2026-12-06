@@ -3,6 +3,7 @@ package com.liteerp.framework.config;
 import com.liteerp.framework.security.JwtAuthFilter;
 import com.liteerp.framework.security.JwtTokenProvider;
 import jakarta.servlet.DispatcherType;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,6 +27,7 @@ import java.util.List;
  * 安全配置。
  * 无状态 JWT + 路径级放行；细粒度权限由 @PreAuthorize + 菜单权限码控制。
  */
+@Slf4j
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
@@ -50,8 +52,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    public JwtAuthFilter jwtAuthFilter(JwtTokenProvider provider) {
-        return new JwtAuthFilter(provider);
+    public JwtAuthFilter jwtAuthFilter(JwtTokenProvider provider,
+                                       org.springframework.beans.factory.ObjectProvider<com.liteerp.framework.security.AuthorityRefresher> refresher) {
+        return new JwtAuthFilter(provider, refresher);
     }
 
     @Bean
@@ -78,6 +81,10 @@ public class SecurityConfig {
                             resp.getWriter().write(json(401, "未登录或登录已过期"));
                         })
                         .accessDeniedHandler((req, resp, ex) -> {
+                            // 权限码随 JWT 下发，改完角色权限旧 token 里还是旧集合：
+                            // 记下是谁、访问了什么，才能在事后分清"没授权"和"没重新登录"
+                            log.warn("拒绝访问 {} {}，当前账号 {}", req.getMethod(), req.getRequestURI(),
+                                    com.liteerp.framework.security.SecurityUtils.currentUsername());
                             resp.setStatus(403);
                             resp.setContentType("application/json;charset=UTF-8");
                             resp.getWriter().write(json(403, "无访问权限"));
