@@ -1,6 +1,6 @@
 <template>
   <div class="faq-root">
-    <!-- 问答面板 -->
+    <!-- 智能问答面板 -->
     <transition name="faq-pop">
       <div v-if="panelOpen" class="faq-panel">
         <div class="faq-panel-head">
@@ -35,6 +35,48 @@
       </div>
     </transition>
 
+    <!-- 意见反馈面板 -->
+    <transition name="faq-pop">
+      <div v-if="feedbackOpen" class="faq-panel faq-feedback-panel">
+        <div class="faq-panel-head">
+          <span class="faq-panel-title">意见反馈</span>
+          <el-icon class="faq-close" @click="feedbackOpen = false"><Close /></el-icon>
+        </div>
+
+        <div class="feedback-body">
+          <label class="fb-label">反馈类型</label>
+          <select v-model="feedbackType" class="fb-select">
+            <option value="bug">问题反馈</option>
+            <option value="suggestion">功能建议</option>
+            <option value="other">其他</option>
+          </select>
+
+          <label class="fb-label">反馈内容</label>
+          <textarea
+            v-model="feedbackContent"
+            class="fb-textarea"
+            rows="5"
+            maxlength="2000"
+            placeholder="请描述你遇到的问题或建议，尽量具体"
+          ></textarea>
+
+          <label class="fb-label">联系方式（选填）</label>
+          <input
+            v-model="feedbackContact"
+            class="fb-input"
+            maxlength="200"
+            placeholder="邮箱或微信号，便于我们联系你"
+          >
+        </div>
+
+        <div class="feedback-foot">
+          <button class="fb-submit" :disabled="feedbackSubmitting" @click="submitFeedback">
+            {{ feedbackSubmitting ? '提交中…' : '提交反馈' }}
+          </button>
+        </div>
+      </div>
+    </transition>
+
     <!-- 右侧竖向悬浮栏（腾讯云式） -->
     <div class="faq-rail">
       <div class="rail-btn" title="智能问答" @click="togglePanel">
@@ -46,7 +88,7 @@
       <a class="rail-btn" title="下载使用手册" :href="baseUrl + 'manual.html'" download="LiteERP使用手册.html">
         <el-icon><Download /></el-icon>
       </a>
-      <div class="rail-btn" title="意见反馈" @click="togglePanel">
+      <div class="rail-btn" title="意见反馈" @click="toggleFeedback">
         <el-icon><ChatDotRound /></el-icon>
       </div>
       <div class="rail-avatar" title="智能助手">
@@ -70,12 +112,19 @@ import {
 } from '@element-plus/icons-vue'
 
 const panelOpen = ref(false)
+const feedbackOpen = ref(false)
 const draft = ref('')
 const typing = ref(false)
 const busy = ref(false)
 const messages = ref([])
 const msgBox = ref(null)
 const baseUrl = import.meta.env.BASE_URL
+
+// 意见反馈表单
+const feedbackType = ref('bug')
+const feedbackContent = ref('')
+const feedbackContact = ref('')
+const feedbackSubmitting = ref(false)
 
 // 会话标识：刷新页面保持不变，便于 FAQ Platform 串联多轮
 const sessionId = ref(localStorage.getItem('liteerp_faq_session') || newSessionId())
@@ -100,12 +149,58 @@ function newSessionId() {
 function togglePanel() {
   panelOpen.value = !panelOpen.value
   if (panelOpen.value) {
+    feedbackOpen.value = false
     nextTick(() => msgBox.value?.scrollTo({ top: msgBox.value.scrollHeight }))
+  }
+}
+
+function toggleFeedback() {
+  feedbackOpen.value = !feedbackOpen.value
+  if (feedbackOpen.value) {
+    panelOpen.value = false
   }
 }
 
 function openManual() {
   window.open(baseUrl + 'manual.html', '_blank')
+}
+
+async function submitFeedback() {
+  const content = feedbackContent.value.trim()
+  if (!content) {
+    ElMessage.warning('请填写反馈内容')
+    return
+  }
+  if (feedbackSubmitting.value) return
+  feedbackSubmitting.value = true
+  try {
+    const token = localStorage.getItem('liteerp_token')
+    const resp = await fetch('/api/system/feedback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify({
+        type: feedbackType.value,
+        content,
+        contact: feedbackContact.value.trim()
+      })
+    })
+    if (!resp.ok) {
+      const text = await resp.text()
+      throw new Error(parseError(text) || `提交失败(${resp.status})`)
+    }
+    ElMessage.success('感谢你的反馈，我们会尽快处理')
+    feedbackOpen.value = false
+    feedbackType.value = 'bug'
+    feedbackContent.value = ''
+    feedbackContact.value = ''
+  } catch (err) {
+    ElMessage.error(err.message || '提交失败，请稍后重试')
+  } finally {
+    feedbackSubmitting.value = false
+  }
 }
 
 async function send(text) {
@@ -148,7 +243,7 @@ async function send(text) {
         answer.traceId = d.traceId || null
       } else if (evt.event === 'error') {
         const e = evt.data || {}
-        throw new Error(e.message || '服务繁忙，请稍后重试')
+        throw new Error(friendlyError(e.message))
       }
     })
 
@@ -156,7 +251,7 @@ async function send(text) {
       answer.content = '抱歉，暂时没有找到答案，可以换个问法试试。'
     }
   } catch (err) {
-    answer.content = err.message || '网络异常，请稍后重试'
+    answer.content = friendlyError(err.message)
   } finally {
     typing.value = false
     busy.value = false
@@ -195,6 +290,15 @@ function parseError(text) {
   } catch (e) {
     return null
   }
+}
+
+/** 把底层连接异常翻译成用户能看懂的话，不暴露技术栈细节。 */
+function friendlyError(message) {
+  const text = message || ''
+  if (/ConnectException|Connection refused|ECONNREFUSED|timeout|SocketException|UnknownHost/i.test(text)) {
+    return '智能助手服务暂时不可用，请稍后再试'
+  }
+  return text || '网络异常，请稍后重试'
 }
 
 /**
@@ -251,7 +355,7 @@ async function consumeSse(resp, onEvent) {
   gap: 10px;
 }
 
-/* 问答面板 */
+/* 面板通用 */
 .faq-panel {
   position: absolute;
   right: 64px;
@@ -265,6 +369,11 @@ async function consumeSse(resp, onEvent) {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid #e5e7eb;
+}
+
+.faq-feedback-panel {
+  height: auto;
+  max-height: min(520px, calc(100vh - 120px));
 }
 
 .faq-panel-head {
@@ -411,6 +520,72 @@ async function consumeSse(resp, onEvent) {
 }
 
 .faq-send.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 反馈表单 */
+.feedback-body {
+  flex: 1;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.fb-label {
+  font-size: 13px;
+  color: #4b5563;
+  font-weight: 500;
+}
+
+.fb-select,
+.fb-input,
+.fb-textarea {
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.fb-textarea {
+  resize: vertical;
+  min-height: 96px;
+}
+
+.fb-select:focus,
+.fb-input:focus,
+.fb-textarea:focus {
+  border-color: #2563eb;
+}
+
+.feedback-foot {
+  padding: 10px 14px;
+  border-top: 1px solid #e5e7eb;
+  background: #fff;
+}
+
+.fb-submit {
+  width: 100%;
+  padding: 10px 0;
+  border: none;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.fb-submit:hover {
+  background: #1d4ed8;
+}
+
+.fb-submit:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }

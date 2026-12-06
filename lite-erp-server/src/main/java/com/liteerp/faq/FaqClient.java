@@ -154,8 +154,8 @@ public class FaqClient {
                 }
                 last = ex;
             } catch (IOException ex) {
-                String detail = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-                last = new FaqException("NETWORK", -1, "FAQ 服务连接失败：" + detail, true, ex);
+                log.warn("[faq] FAQ 服务连接失败：{}", ex.toString());
+                last = new FaqException("NETWORK", -1, "智能助手服务暂时不可用，请稍后再试", true, ex);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 throw new FaqException("INTERRUPTED", -1, "FAQ 请求被中断", false, ex);
@@ -197,8 +197,8 @@ public class FaqClient {
             }
             parseSse(resp.body(), consumer);
         } catch (IOException ex) {
-            String detail = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-            throw new FaqException("NETWORK", -1, "FAQ 流式连接失败：" + detail, true, ex);
+            log.warn("[faq] FAQ 流式连接失败：{}", ex.toString());
+            throw new FaqException("NETWORK", -1, "智能助手服务暂时不可用，请稍后再试", true, ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new FaqException("INTERRUPTED", -1, "FAQ 流式请求被中断", false, ex);
