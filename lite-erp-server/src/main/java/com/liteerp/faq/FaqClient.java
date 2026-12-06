@@ -1,5 +1,7 @@
 package com.liteerp.faq;
 
+import com.liteerp.common.context.TraceContext;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -125,15 +127,21 @@ public class FaqClient {
             String nonce = UUID.randomUUID().toString().replace("-", "");
             String signature = FaqSignature.sign(props.appId(), props.appSecret(), "POST", path, timestamp, nonce, body);
 
-            HttpRequest request = HttpRequest.newBuilder()
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(props.baseUrl() + path))
                     .timeout(Duration.ofMillis(props.timeoutMs()))
                     .header("Content-Type", "application/json; charset=utf-8")
                     .header("X-App-Id", props.appId())
                     .header("X-Timestamp", timestamp)
                     .header("X-Nonce", nonce)
-                    .header("X-Signature", signature)
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                    .header("X-Signature", signature);
+            // 透传本端 traceId：签名不覆盖该头，加上不影响验签；FAQ 侧会复用它，
+            // 这样 ERP 日志与 FAQ 日志是同一条链
+            String traceId = TraceContext.get();
+            if (traceId != null && !traceId.isBlank()) {
+                builder.header("X-Trace-Id", traceId);
+            }
+            HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
 
             try {
@@ -173,15 +181,19 @@ public class FaqClient {
         String nonce = UUID.randomUUID().toString().replace("-", "");
         String signature = FaqSignature.sign(props.appId(), props.appSecret(), "POST", path, timestamp, nonce, body);
 
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(props.baseUrl() + path))
                 .timeout(Duration.ofMillis(props.timeoutMs()))
                 .header("Content-Type", "application/json; charset=utf-8")
                 .header("X-App-Id", props.appId())
                 .header("X-Timestamp", timestamp)
                 .header("X-Nonce", nonce)
-                .header("X-Signature", signature)
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .header("X-Signature", signature);
+        String traceId = TraceContext.get();
+        if (traceId != null && !traceId.isBlank()) {
+            builder.header("X-Trace-Id", traceId);
+        }
+        HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
 
         try {

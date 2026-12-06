@@ -86,10 +86,11 @@ public class FaqController {
             // 拦截的问题不发起上游请求，直接按 SSE 协议合成一轮问答，
             // 前端事件处理逻辑（delta 追加、done 取 traceId）不用改。
             log.info("[faq] 流式问题被护栏拦截 verdict={} 摘要={}", input.verdict(), snippet(request.question()));
-            streamExecutor.execute(() -> sendSynthetic(emitter, input.reply()));
+            streamExecutor.execute(TraceContext.wrap(() -> sendSynthetic(emitter, input.reply())));
             return emitter;
         }
-        streamExecutor.execute(() -> {
+        // faq-stream-N 与请求线程不同，必须把 traceId 带过去，否则流式日志里没有号
+        streamExecutor.execute(TraceContext.wrap(() -> {
             try {
                 faqClient.askStream(request.question(), request.topK(), request.sessionId(), (event, data) -> {
                     try {
@@ -109,7 +110,7 @@ public class FaqController {
                 log.warn("[faq] 流式问答异常", ex);
                 sendError(emitter, "FAQ 服务异常，请稍后重试");
             }
-        });
+        }));
         return emitter;
     }
 

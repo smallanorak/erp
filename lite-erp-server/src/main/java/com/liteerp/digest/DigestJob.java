@@ -1,5 +1,6 @@
 package com.liteerp.digest;
 
+import com.liteerp.common.context.TraceContext;
 import com.liteerp.common.context.TenantContext;
 import com.liteerp.system.service.SysSettingService;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +12,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 每天固定时间给配了 webhook 的账套推一条前一日经营日报。
@@ -31,6 +33,18 @@ public class DigestJob {
 
     @Scheduled(cron = "${liteerp.digest.cron:0 0 9 * * *}")
     public void runDaily() {
+        // 定时任务没有请求，自己造一个可 grep 的号：job-digest-<8位>。
+        // 不造的话这一批日志在 [main] 线程里完全没有 traceId，出问题只能按时间翻
+        String jobTraceId = "job-digest-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        TraceContext.set(jobTraceId);
+        try {
+            doRunDaily();
+        } finally {
+            TraceContext.clear();
+        }
+    }
+
+    private void doRunDaily() {
         List<Long> tenants = jdbcTemplate.queryForList(
                 "select distinct tenant_id from sys_setting"
                         + " where setting_key = ? and lower(setting_value) = 'true' and deleted = 0",
