@@ -1,8 +1,8 @@
 <template>
-  <div class="faq-root">
+  <div class="faq-root" :style="rootStyle" ref="rootEl">
     <!-- 智能问答面板 -->
     <transition name="faq-pop">
-      <div v-if="panelOpen" class="faq-panel">
+      <div v-if="panelOpen" class="faq-panel" :class="{ flip: panelFlip }">
         <div class="faq-panel-head">
           <span class="faq-panel-title">智能助手</span>
           <el-icon class="faq-close" @click="panelOpen = false"><Close /></el-icon>
@@ -37,7 +37,7 @@
 
     <!-- 意见反馈面板 -->
     <transition name="faq-pop">
-      <div v-if="feedbackOpen" class="faq-panel faq-feedback-panel">
+      <div v-if="feedbackOpen" class="faq-panel faq-feedback-panel" :class="{ flip: panelFlip }">
         <div class="faq-panel-head">
           <span class="faq-panel-title">意见反馈</span>
           <el-icon class="faq-close" @click="feedbackOpen = false"><Close /></el-icon>
@@ -77,48 +77,64 @@
       </div>
     </transition>
 
-    <!-- 右侧竖向悬浮栏（腾讯云式） -->
-    <div class="faq-rail">
-      <div class="rail-btn" title="智能问答" @click="togglePanel">
-        <el-icon><Service /></el-icon>
-      </div>
-      <div class="rail-btn" title="帮助文档" @click="openManual">
-        <el-icon><Reading /></el-icon>
-      </div>
-      <a class="rail-btn" title="下载使用手册" :href="baseUrl + 'manual.html'" download="LiteERP使用手册.html">
-        <el-icon><Download /></el-icon>
-      </a>
-      <div class="rail-btn" title="意见反馈" @click="toggleFeedback">
-        <el-icon><ChatDotRound /></el-icon>
-      </div>
-      <div class="rail-avatar" title="智能助手">
-        <el-icon><User /></el-icon>
+    <!-- 可拖动悬浮栏：默认收缩为头像，点击展开 / 收起 -->
+    <div class="faq-rail" :class="{ open: railOpen }">
+      <transition name="rail-expand">
+        <div v-if="railOpen" class="rail-btns">
+          <div class="rail-btn" title="智能问答" @click="togglePanel">
+            <el-icon><Service /></el-icon>
+          </div>
+          <div class="rail-btn" title="帮助文档" @click="openManual">
+            <el-icon><Reading /></el-icon>
+          </div>
+          <a class="rail-btn" title="下载使用手册" :href="baseUrl + 'manual.html'" download="LiteERP使用手册.html">
+            <el-icon><Download /></el-icon>
+          </a>
+          <div class="rail-btn" title="意见反馈" @click="toggleFeedback">
+            <el-icon><ChatDotRound /></el-icon>
+          </div>
+        </div>
+      </transition>
+
+      <div
+        class="rail-avatar"
+        :title="railOpen ? '收起' : '智能助手'"
+        @mousedown.prevent="startDrag"
+        @click="onAvatarClick"
+      >
+        <el-icon v-if="!railOpen"><Service /></el-icon>
+        <el-icon v-else><Close /></el-icon>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, nextTick, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   Service,
   Reading,
   Download,
   ChatDotRound,
-  User,
   Close,
   Promotion
 } from '@element-plus/icons-vue'
 
 const panelOpen = ref(false)
 const feedbackOpen = ref(false)
+const railOpen = ref(false)
 const draft = ref('')
 const typing = ref(false)
 const busy = ref(false)
 const messages = ref([])
 const msgBox = ref(null)
+const rootEl = ref(null)
 const baseUrl = import.meta.env.BASE_URL
+
+// 拖动状态：null 表示用默认 CSS 定位（右中），拖动后改为 left/top
+const rootPos = ref(null)
+const panelFlip = ref(false)
 
 // 意见反馈表单
 const feedbackType = ref('bug')
@@ -136,8 +152,24 @@ const quick = [
   '销售出库怎么操作？'
 ]
 
+const rootStyle = computed(() => {
+  if (!rootPos.value) return {}
+  return {
+    left: rootPos.value.x + 'px',
+    top: rootPos.value.y + 'px',
+    right: 'auto',
+    bottom: 'auto',
+    transform: 'none'
+  }
+})
+
 onMounted(() => {
   messages.value.push({ id: 1, role: 'assistant', content: '你好，我是 LiteERP 智能助手，请问有什么可以帮你？' })
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('mousemove', onDrag)
+  document.removeEventListener('mouseup', stopDrag)
 })
 
 function newSessionId() {
@@ -145,6 +177,56 @@ function newSessionId() {
   localStorage.setItem('liteerp_faq_session', id)
   return id
 }
+
+// ==================== 拖动 ====================
+
+let dragging = false
+let moved = false
+let startX = 0
+let startY = 0
+let origX = 0
+let origY = 0
+
+function startDrag(e) {
+  if (e.button !== 0) return
+  const rect = rootEl.value.getBoundingClientRect()
+  dragging = true
+  moved = false
+  startX = e.clientX
+  startY = e.clientY
+  origX = rect.left
+  origY = rect.top
+  document.addEventListener('mousemove', onDrag)
+  document.addEventListener('mouseup', stopDrag)
+}
+
+function onDrag(e) {
+  if (!dragging) return
+  const dx = e.clientX - startX
+  const dy = e.clientY - startY
+  if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return
+  moved = true
+  const x = Math.min(Math.max(4, origX + dx), window.innerWidth - 64)
+  const y = Math.min(Math.max(4, origY + dy), window.innerHeight - 64)
+  rootPos.value = { x, y }
+  panelFlip.value = x < window.innerWidth / 2
+}
+
+function stopDrag() {
+  dragging = false
+  document.removeEventListener('mousemove', onDrag)
+  document.removeEventListener('mouseup', stopDrag)
+}
+
+function onAvatarClick() {
+  if (moved) {
+    moved = false
+    return
+  }
+  railOpen.value = !railOpen.value
+}
+
+// ==================== 面板与操作 ====================
 
 function togglePanel() {
   panelOpen.value = !panelOpen.value
@@ -369,6 +451,12 @@ async function consumeSse(resp, onEvent) {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid #e5e7eb;
+}
+
+/* 悬浮栏被拖到屏幕左半边时，面板翻到右侧 */
+.faq-panel.flip {
+  left: 64px;
+  right: auto;
 }
 
 .faq-feedback-panel {
@@ -603,6 +691,13 @@ async function consumeSse(resp, onEvent) {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
 }
 
+.rail-btns {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
 .rail-btn {
   width: 40px;
   height: 40px;
@@ -623,16 +718,33 @@ async function consumeSse(resp, onEvent) {
 }
 
 .rail-avatar {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
   background: #2563eb;
   color: #fff;
-  font-size: 18px;
-  margin-top: 2px;
+  font-size: 20px;
+  cursor: grab;
+  user-select: none;
+}
+
+.rail-avatar:active {
+  cursor: grabbing;
+}
+
+/* 悬浮栏展开 / 收起动画 */
+.rail-expand-enter-active,
+.rail-expand-leave-active {
+  transition: all 0.2s ease;
+}
+
+.rail-expand-enter-from,
+.rail-expand-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 
 .faq-pop-enter-active,
