@@ -55,6 +55,23 @@ LiteERP covers the purchase–inventory–sales–AR/AP workflow of 5–50 perso
 
 ---
 
+## AI customer support assistant
+
+A persistent "assistant" entry sits in the bottom-right corner and answers in-product questions such as "how do I create this order", "why was inventory not deducted", "how is gross margin calculated" — new hires no longer have to read the manual or interrupt a colleague.
+
+It is not a raw LLM behind an input box:
+
+- **Knowledge base first**: the FAQ knowledge base is searched first; a hit is returned directly with its source. Only on a miss does the model generate an answer, grounded in retrieved context
+- **Streaming answers**: SSE token-by-token output, first characters within a second
+- **Business-side guardrails** (`FaqGuard`): sensitive terms are blocked; off-topic questions (weather, stocks, chit-chat) are politely declined and steered back to the product; non-Chinese questions are answered in Chinese. Checks run before any upstream call, so blocked questions consume no model quota
+- **Answer fallback**: model output passes the same guardrails; an off-target answer is replaced with a fixed reply instead of polluting the dialog
+- **Feedback loop**: every answer has helpful / not-helpful buttons, flowing back to the FAQ platform to grow the knowledge base
+- **Traceable**: one question shares a single traceId across ERP and the FAQ platform, so logs line up on both sides
+
+Integration is optional: with `liteerp.faq.enabled=false` the entry is hidden, the backend proxy is not started, and single-node deployments need no extra dependency. Guardrail word lists can be overridden through `LITEERP_FAQ_GUARD_*` environment variables without rebuilding.
+
+---
+
 ## Quick start
 
 ```bash
@@ -126,7 +143,7 @@ python3 scripts/smoke_test.py                  # 3. verify a full loop after sta
 
 ## Observability
 
-Every request carries a 16-character `traceId` in the `X-Trace-Id` header, in the response body, and at the start of every log line. Requests slower than one second get their own `慢请求` warning line. `/actuator/metrics` (including per-endpoint latency percentiles) is admin-only.
+Every request carries a 16-character `traceId` in the `X-Trace-Id` header, in the response body, and at the start of every log line. Requests slower than one second get their own `慢请求` warning line. Threads that are not request threads keep the id too: `faq-stream-N` inherits it from the caller, the daily digest runs under `job-digest-xxxxxxxx`, and async tasks inherit it through an MDC task decorator. `/actuator/metrics` (including per-endpoint latency percentiles) is admin-only.
 
 To diagnose slow save operations, start from the `traceId`: it is shown at the bottom-right of the page and matches the `X-Trace-Id` header, response body and log line.
 
@@ -198,6 +215,7 @@ Three reports for periodic review:
 | Reports | Management dashboard, margin ranking by customer/material, inventory turnover days, purchase price trend, **Excel export for all four reports (with the calculation basis written inside the file)**, customer/supplier statements |
 | Printing | A4 templates for receipts, shipments and statements, with amount-in-words and signature blocks |
 | System | Multi-tenant provisioning/suspension/renewal, JWT login (**optional tenant code for multi-tenant logins**), 30 permission codes with menu/route/button levels, user management, audit log, system settings, **daily digest push** (WeCom / DingTalk / Feishu, previous-day numbers at 09:00, with preview and manual send), **plugin SPI**, **one-click backup**, **traceId + admin metrics** |
+| AI assistant | Floating entry with **SSE streaming answers**, **knowledge-base-first retrieval**, **sensitive-term and off-topic blocking**, answer fallback, helpful/not-helpful feedback, shared traceId with the FAQ platform; entry hides itself with no extra dependency when unconfigured |
 | Mobile | `/m`: scan or type a code to check stock and near-expiry items |
 
 ---
