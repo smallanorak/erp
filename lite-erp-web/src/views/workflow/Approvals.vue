@@ -22,7 +22,7 @@
         <el-table-column prop="nodeName" label="当前节点" width="140" />
         <el-table-column label="提交时间" width="200">
           <template #default="{ row }">
-            <span>{{ row.createdAt }}</span>
+            <span>{{ formatTime(row.createdAt) }}</span>
             <el-tooltip v-if="row.overdueHours"
               :content="`已等待 ${row.overdueHours} 小时${row.remindCount ? '，已提醒 ' + row.remindCount + ' 次' : ''}`">
               <el-tag type="danger" size="small" effect="plain" class="overdue-tag">
@@ -74,7 +74,9 @@
           </template>
         </el-table-column>
         <el-table-column prop="currentNodeName" label="当前节点" width="140" />
-        <el-table-column prop="createdAt" label="提交时间" width="170" />
+        <el-table-column prop="createdAt" label="提交时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">流转详情</el-button>
@@ -106,7 +108,7 @@
               </el-tag>
             </el-descriptions-item>
             <el-descriptions-item label="申请人">{{ detail.instance.applicantName }}</el-descriptions-item>
-            <el-descriptions-item label="提交时间">{{ detail.instance.createdAt }}</el-descriptions-item>
+            <el-descriptions-item label="提交时间">{{ formatTime(detail.instance.createdAt) }}</el-descriptions-item>
           </el-descriptions>
 
           <div v-if="bizTarget" class="drawer-actions">
@@ -153,6 +155,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { workflowApi } from '../../api'
 import { useUserStore } from '../../stores/user'
+import { formatTime } from '../../utils/format'
 
 const router = useRouter()
 const userStore = useUserStore()

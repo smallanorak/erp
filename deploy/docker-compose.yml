@@ -33,7 +33,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: liteerp/server:1.6.0
+    image: liteerp/server:${LITEERP_VERSION:-latest}
     container_name: lite-erp-server
     restart: unless-stopped
     depends_on:
@@ -66,7 +66,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
-    image: liteerp/web:1.6.0
+    image: liteerp/web:${LITEERP_VERSION:-latest}
     container_name: lite-erp-web
     restart: unless-stopped
     depends_on: [server]

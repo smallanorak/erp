@@ -264,41 +264,32 @@ public class FaqClient {
         return status == 429 || status >= 500;
     }
 
-    private static String readCode(String json) {
-        return readStringField(json, "code");
+    private String readCode(String json) {
+        return readField(json, "code");
     }
 
-    private static String readMessage(String json) {
-        return readStringField(json, "message");
+    private String readMessage(String json) {
+        return readField(json, "message");
     }
 
-    private static String readStringField(String json, String field) {
-        if (json == null) {
+    /**
+     * 从平台错误响应里取一个字符串字段。
+     *
+     * <p>早先用字符串下标手写解析，遇到转义引号、嵌套对象或非字符串值就会取错或返回 null，
+     * 而它恰好决定给用户看什么提示。这里直接用构造期注入的 ObjectMapper，
+     * 解析失败一律返回 null，交给上层走默认文案。</p>
+     */
+    private String readField(String json, String field) {
+        if (json == null || json.isBlank()) {
             return null;
         }
-        int key = json.indexOf("\"" + field + "\"");
-        if (key < 0) {
+        try {
+            JsonNode node = objectMapper.readTree(json).get(field);
+            return node == null || node.isNull() ? null : node.asText();
+        } catch (Exception ex) {
+            log.debug("解析平台响应失败 field={}", field, ex);
             return null;
         }
-        int colon = json.indexOf(':', key + field.length() + 2);
-        if (colon < 0) {
-            return null;
-        }
-        int start = colon + 1;
-        while (start < json.length() && Character.isWhitespace(json.charAt(start))) {
-            start++;
-        }
-        if (start >= json.length() || json.charAt(start) != '"') {
-            return null;
-        }
-        int end = start + 1;
-        while (end < json.length() && json.charAt(end) != '"') {
-            if (json.charAt(end) == '\\') {
-                end++;
-            }
-            end++;
-        }
-        return end <= json.length() ? json.substring(start + 1, end) : null;
     }
 
     private static String readAll(InputStream in) throws IOException {

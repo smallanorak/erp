@@ -66,21 +66,27 @@ public class AuditController {
                 + " success, error_msg, cost_ms, created_at"
                 + " from sys_audit_log"
                 + where
-                + " order by created_at desc limit ?, ?";
+                // created_at 是可空列（V1 建表如此），历史数据或人工补录可能留下空值。
+                // 只按 created_at 排序时，同秒内的多条记录顺序不稳定，补 id 兜底。
+                + " order by created_at desc, id desc limit ?, ?";
         List<AuditLogVO> records = jdbcTemplate.query(
                 sql,
-                (rs, i) -> new AuditLogVO(
-                        rs.getLong("id"),
-                        rs.getString("username"),
-                        rs.getString("module"),
-                        rs.getString("action"),
-                        rs.getString("target"),
-                        rs.getString("request_uri"),
-                        rs.getString("request_ip"),
-                        rs.getInt("success"),
-                        rs.getString("error_msg"),
-                        rs.getLong("cost_ms"),
-                        rs.getTimestamp("created_at").toLocalDateTime()),
+                (rs, i) -> {
+                    // 直接 toLocalDateTime() 遇到空值会抛 NPE，整页变成「系统繁忙」，这里必须兜住
+                    java.sql.Timestamp createdAt = rs.getTimestamp("created_at");
+                    return new AuditLogVO(
+                            rs.getLong("id"),
+                            rs.getString("username"),
+                            rs.getString("module"),
+                            rs.getString("action"),
+                            rs.getString("target"),
+                            rs.getString("request_uri"),
+                            rs.getString("request_ip"),
+                            rs.getInt("success"),
+                            rs.getString("error_msg"),
+                            rs.getLong("cost_ms"),
+                            createdAt == null ? null : createdAt.toLocalDateTime());
+                },
                 appendLimitArgs(args, offset, query.getSize()));
 
         PageResult<AuditLogVO> result = new PageResult<>();

@@ -13,7 +13,9 @@
 
     <div class="card">
       <el-table :data="rows" v-loading="loading" stripe border>
-        <el-table-column prop="createdAt" label="时间" width="170" />
+        <el-table-column prop="createdAt" label="时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
         <el-table-column prop="username" label="账号" width="120" />
         <el-table-column prop="module" label="模块" width="110" />
         <el-table-column prop="action" label="动作" width="150" />
@@ -41,6 +43,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import request from '../../api/request'
+import { formatTime } from '../../utils/format'
 
 const rows = ref([])
 const total = ref(0)

@@ -14,7 +14,9 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.time.format.DateTimeParseException;
 import java.util.stream.Collectors;
 
 /**
@@ -47,6 +49,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
         return Result.fail(ErrorCode.PARAM_ERROR.getCode(), "请求体格式不正确");
+    }
+
+    /**
+     * 参数格式错不该被当成系统故障。
+     *
+     * <p>报表与对账单等接口直接用 {@code LocalDate.parse} 吃用户输入的日期，
+     * 格式错会抛 {@link DateTimeParseException}；路径/查询参数类型不匹配（如把 id 传成字母）
+     * 抛 {@link MethodArgumentTypeMismatchException}。这两类都是调用方问题，
+     * 必须回 400 级别的明确提示，而不是落到兜底分支变成「系统繁忙」。</p>
+     */
+    @ExceptionHandler({DateTimeParseException.class, MethodArgumentTypeMismatchException.class})
+    public Result<Void> handleBadParam(Exception e, HttpServletRequest request) {
+        log.warn("参数格式错误 uri={} msg={}", request.getRequestURI(), e.getMessage());
+        return Result.fail(ErrorCode.PARAM_ERROR.getCode(), "参数格式不正确，日期请用 yyyy-MM-dd");
     }
 
     @ExceptionHandler(DuplicateKeyException.class)

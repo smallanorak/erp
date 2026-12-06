@@ -106,6 +106,7 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
+import { apiBase, authHeaders, onUnauthorized } from '../api/request'
 import {
   Service,
   ChatDotRound,
@@ -167,10 +168,7 @@ onMounted(async () => {
 /** 读一次助手状态：没接入又没本地话术时隐藏入口，避免给用户一个点了就报错的按钮。 */
 async function loadStatus() {
   try {
-    const token = localStorage.getItem('liteerp_token')
-    const resp = await fetch('/api/faq/status', {
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    })
+    const resp = await fetch(`${apiBase}/faq/status`, { headers: authHeaders() })
     if (!resp.ok) return
     const body = await resp.json()
     const data = body?.data
@@ -275,19 +273,19 @@ async function submitFeedback() {
   if (feedbackSubmitting.value) return
   feedbackSubmitting.value = true
   try {
-    const token = localStorage.getItem('liteerp_token')
-    const resp = await fetch('/api/system/feedback', {
+    const resp = await fetch(`${apiBase}/system/feedback`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         type: feedbackType.value,
         content,
         contact: feedbackContact.value.trim()
       })
     })
+    if (resp.status === 401) {
+      onUnauthorized()
+      return
+    }
     if (!resp.ok) {
       const text = await resp.text()
       throw new Error(parseError(text) || `提交失败(${resp.status})`)
@@ -316,16 +314,16 @@ async function send(text) {
   await scrollBottom()
 
   try {
-    const token = localStorage.getItem('liteerp_token')
-    const resp = await fetch('/api/faq/ask/stream', {
+    const resp = await fetch(`${apiBase}/faq/ask/stream`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ question, sessionId: sessionId.value })
     })
 
+    if (resp.status === 401) {
+      onUnauthorized()
+      throw new Error('登录已过期，请重新登录')
+    }
     if (!resp.ok) {
       const text = await resp.text()
       throw new Error(parseError(text) || `请求失败(${resp.status})`)
@@ -362,13 +360,9 @@ async function send(text) {
 
 async function feedback(msg, useful) {
   try {
-    const token = localStorage.getItem('liteerp_token')
-    await fetch('/api/faq/feedback', {
+    await fetch(`${apiBase}/faq/feedback`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ traceId: msg.traceId, useful })
     })
     msg.rated = true
