@@ -49,6 +49,9 @@ desktop.ini
 # ---- 运行时 ----
 logs/
 *.pid
+# 本地起后端的重定向产物（Stop-Process 前会一直开着，不进版本库）
+target-run.err
+target-run.log
 *.h2.db
 *.trace.db
 *.mv.db
