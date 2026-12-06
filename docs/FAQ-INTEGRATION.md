@@ -33,6 +33,18 @@ FAQ Platform（检索 + 兜底 + 反馈）
 | `timeout-ms` | `LITEERP_FAQ_TIMEOUT_MS` | `8000` | 单次请求超时 |
 | `max-attempts` | `LITEERP_FAQ_MAX_ATTEMPTS` | `2` | 普通问答重试次数 |
 
+### 部署示例
+
+FAQ Platform 通常与 LiteERP 部署在同一域名下的子路径（例如 `http://www.nohub.site/faq/`），此时 `base-url` 写 FAQ Platform 的服务根（**不含尾部斜杠**，也不要写到 `admin.html`）：
+
+```bash
+LITEERP_FAQ_BASE_URL=http://www.nohub.site/faq
+LITEERP_FAQ_APP_ID=<FAQ Platform 管理端签发的 appId>
+LITEERP_FAQ_APP_SECRET=<对应的 appSecret>
+```
+
+`app-id` / `app-secret` 必须在 FAQ Platform 管理端（`/faq/admin.html`）签发并保持一致。仓库里的默认值 `demo-app / demo-secret-please-change` 仅用于本地联调，线上不生效。
+
 代理接口：
 
 - `POST /api/faq/ask` 普通问答，返回 `Result<FaqAskResult>`

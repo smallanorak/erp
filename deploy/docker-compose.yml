@@ -51,6 +51,12 @@ services:
       # 留空则后端启动时生成一次性随机口令并打印到日志，且强制首次登录改密
       LITEERP_ADMIN_PASSWORD: ${LITEERP_ADMIN_PASSWORD:-}
       SERVER_PORT: "8080"
+      # FAQ Platform 接入（智能问答）。base-url 指向 FAQ Platform 的服务地址，不含尾部斜杠；
+      # app-id / app-secret 与 FAQ Platform 管理端签发的接入应用一致。
+      LITEERP_FAQ_ENABLED: ${LITEERP_FAQ_ENABLED:-true}
+      LITEERP_FAQ_BASE_URL: ${LITEERP_FAQ_BASE_URL:-http://localhost:8080}
+      LITEERP_FAQ_APP_ID: ${LITEERP_FAQ_APP_ID:-demo-app}
+      LITEERP_FAQ_APP_SECRET: ${LITEERP_FAQ_APP_SECRET:-demo-secret-please-change}
       JAVA_OPTS: "-Xms256m -Xmx512m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
     ports:
       - "${SERVER_PORT:-8080}:8080"
