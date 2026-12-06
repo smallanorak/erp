@@ -19,6 +19,7 @@
         <module>lite-erp-masterdata</module>
         <module>lite-erp-inventory</module>
         <module>lite-erp-finance</module>
+        <module>lite-erp-workflow</module>
         <module>lite-erp-purchase</module>
         <module>lite-erp-sales</module>
         <module>lite-erp-server</module>
@@ -80,6 +81,11 @@
             <dependency>
                 <groupId>com.liteerp</groupId>
                 <artifactId>lite-erp-finance</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.liteerp</groupId>
+                <artifactId>lite-erp-workflow</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

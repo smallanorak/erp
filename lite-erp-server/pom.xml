@@ -32,6 +32,10 @@
         </dependency>
         <dependency>
             <groupId>com.liteerp</groupId>
+            <artifactId>lite-erp-workflow</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.liteerp</groupId>
             <artifactId>lite-erp-purchase</artifactId>
         </dependency>
         <dependency>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.liteerp</groupId>
+        <artifactId>lite-erp</artifactId>
+        <version>1.9.0</version>
+    </parent>
+
+    <artifactId>lite-erp-workflow</artifactId>
+    <name>lite-erp-workflow</name>
+    <description>审批域：流程定义、审批实例、待办任务，业务单据通过 WfBizHandler 回写</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.liteerp</groupId>
+            <artifactId>lite-erp-framework</artifactId>
+        </dependency>
+    </dependencies>
+</project>
