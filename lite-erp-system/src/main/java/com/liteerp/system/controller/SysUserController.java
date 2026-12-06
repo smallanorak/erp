@@ -36,6 +36,14 @@ public class SysUserController {
         return Result.ok(userService.pageUsers(query));
     }
 
+    @Operation(summary = "人员下拉（审批节点指定人、部门负责人）")
+    @GetMapping("/options")
+    public Result<java.util.List<UserVO>> options(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String roleCode) {
+        return Result.ok(userService.options(keyword, roleCode));
+    }
+
     @Operation(summary = "新增或修改用户")
     @PostMapping
     @PreAuthorize("hasAuthority('sys:user')")

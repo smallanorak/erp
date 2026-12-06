@@ -13,4 +13,7 @@ public class SysRole extends BaseEntity {
     private String code;
     private String name;
     private String remark;
+
+    /** 数据范围：ALL 本租户全部 / DEPT 本部门 / SELF 本人 */
+    private String dataScope;
 }

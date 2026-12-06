@@ -30,6 +30,12 @@ public class SysRoleController {
         return Result.ok(roleMapper.selectList(null));
     }
 
+    @Operation(summary = "角色下拉（审批节点按角色选人）")
+    @GetMapping("/options")
+    public Result<List<SysRole>> options() {
+        return Result.ok(roleMapper.selectList(null));
+    }
+
     @Operation(summary = "全部权限码（含菜单与动作）")
     @GetMapping("/permissions")
     @PreAuthorize("hasAuthority('sys:role')")

@@ -27,13 +27,14 @@ public class TenantProvisionService {
     /** 管理员默认拿到全部权限码。新增权限码时只改这一处。 */
     private static final List<String> ADMIN_PERMISSIONS = List.of(
             "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:sales",
-            "menu:inventory", "menu:finance", "menu:system",
+            "menu:inventory", "menu:finance", "menu:system", "menu:workflow", "menu:staff",
             "md:edit", "pur:order", "pur:receipt", "pur:reverse", "pur:return",
             "sal:order", "sal:shipment", "sal:reverse", "sal:return",
             "sal:price-override", "sal:credit-override",
             "inv:view", "inv:adjust", "inv:transfer",
             "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
-            "rpt:view", "sys:user", "sys:role", "sys:audit", "sys:setting", "sys:tenant");
+            "rpt:view", "sys:user", "sys:role", "sys:audit", "sys:setting", "sys:tenant",
+            "wf:submit", "wf:approve", "wf:config", "sys:employee", "sys:dept");
 
     private static final record RoleTemplate(String code, String name, String remark, List<String> permissions) {
     }
@@ -53,6 +54,15 @@ public class TenantProvisionService {
                     "menu:dashboard", "menu:masterdata", "menu:finance", "menu:inventory",
                     "md:edit", "fin:view", "fin:settle", "fin:reverse", "fin:opening", "fin:invoice",
                     "inv:view", "rpt:view")),
+            // 部门经理：看单据、批单据，不改基础档案。审批人角色不给 override 码，
+            // 否则"超信用放行"又变成一个谁都能点的按钮
+            new RoleTemplate("DEPT_MANAGER", "部门经理", "本部门审批与人员维护", List.of(
+                    "menu:dashboard", "menu:purchase", "menu:sales", "menu:inventory", "menu:workflow", "menu:staff",
+                    "wf:submit", "wf:approve", "inv:view", "fin:view", "rpt:view", "sys:employee")),
+            // 普通员工：能提单、能看自己的审批进度，不能审批、不能改单
+            new RoleTemplate("STAFF", "普通员工", "提单与查询", List.of(
+                    "menu:dashboard", "menu:purchase", "menu:sales", "menu:inventory", "menu:workflow",
+                    "pur:order", "sal:order", "wf:submit", "inv:view")),
             // 演示/访客账号专用：能浏览所有页面和报表，但没有任何写权限，避免演示站被改坏
             new RoleTemplate("VIEWER", "演示访客", "只读浏览，不能修改任何数据", List.of(
                     "menu:dashboard", "menu:masterdata", "menu:purchase", "menu:sales",

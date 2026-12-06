@@ -54,6 +54,43 @@ public class SysUserService extends ServiceImpl<SysUserMapper, SysUser> {
         return PageResult.of(page, user -> toVO(user, roleMap.get(user.getId()), roleNameMap));
     }
 
+    /**
+     * 下拉选人用：只返回 id / 账号 / 姓名，给审批节点"指定人"、部门负责人这类选择框。
+     * 不含角色与权限，避免把用户管理的查询权限扩散到业务页面。
+     */
+    public List<UserVO> options(String keyword, String roleCode) {
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getStatus, 1);
+        if (StringUtils.hasText(roleCode)) {
+            // 先按角色筛人，再让人在结果里挑：配置审批节点时"先选部门主管，
+            // 再选具体某一位"比在几百个账号里翻要快得多。
+            SysRole role = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                    .eq(SysRole::getCode, roleCode.trim()).last("limit 1"));
+            if (role == null) {
+                return List.of();
+            }
+            List<Long> userIds = userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
+                            .eq(SysUserRole::getRoleId, role.getId()))
+                    .stream().map(SysUserRole::getUserId).toList();
+            if (userIds.isEmpty()) {
+                return List.of();
+            }
+            wrapper.in(SysUser::getId, userIds);
+        }
+        if (StringUtils.hasText(keyword)) {
+            String kw = keyword.trim();
+            wrapper.and(w -> w.like(SysUser::getUsername, kw).or().like(SysUser::getRealName, kw));
+        }
+        wrapper.orderByAsc(SysUser::getUsername).last("limit 200");
+        return list(wrapper).stream().map(user -> {
+            UserVO vo = new UserVO();
+            vo.setId(user.getId());
+            vo.setUsername(user.getUsername());
+            vo.setRealName(user.getRealName());
+            return vo;
+        }).toList();
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public Long saveUser(UserSaveRequest request) {
         boolean isNew = request.getId() == null;

@@ -52,8 +52,23 @@ public class AdminInitializer implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         ensureTenant();
         provisionService.ensureBase(DEFAULT_TENANT_ID);
+        ensureOtherTenants();
         ensureAdmin();
         ensureDemo();
+    }
+
+    /**
+     * 存量租户补齐：升级后新增的角色（部门经理、普通员工）和权限码要一起下发，
+     * 否则老租户登录进去看不到审批中心，也没法把人配成部门经理。
+     */
+    private void ensureOtherTenants() {
+        List<Long> tenantIds = jdbcTemplate.queryForList(
+                "select id from sys_tenant where deleted = 0", Long.class);
+        for (Long tenantId : tenantIds) {
+            if (tenantId != null && tenantId != DEFAULT_TENANT_ID) {
+                provisionService.ensureBase(tenantId);
+            }
+        }
     }
 
     private void ensureTenant() {
